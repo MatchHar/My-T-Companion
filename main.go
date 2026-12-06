@@ -844,6 +844,10 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 			batteryObservationStatus = "no_observation"
 		}
 	}
+	var activitySample *activityObservation
+	if r.URL.Query().Get("include") == "activity_observation" {
+		activitySample = fetchActivityObservation(r.Context(), carID, time.Now().UTC())
+	}
 	availabilityStatus := software.UpdateAvailabilityStatus
 	if availabilityStatus == "available" || availabilityStatus == "not_available" {
 		updateAvailable = software.UpdateAvailable
@@ -853,6 +857,7 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
 			"car_id":                      carID,
+			"activity_observation":        activitySample,
 			"battery_observation":         batteryObservation,
 			"battery_observation_status":  batteryObservationStatus,
 			"presence_observation":        presence,
