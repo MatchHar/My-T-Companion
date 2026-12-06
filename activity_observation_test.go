@@ -95,3 +95,46 @@ func TestActivityObservationRejectsWrongCarFutureAndPreservesUnknown(t *testing.
 		})
 	}
 }
+
+// An ongoing trip does not need to appear in the closed-drive history. Every
+// explicit status read must return the latest recorded same-trip odometer.
+func TestActivityObservationHTTPUpdatesDuringOngoingDrive(t *testing.T) {
+	at := time.Now().UTC().Add(-30 * time.Second).Truncate(time.Microsecond)
+	calls := 0
+	useSQLTestDatabase(t, sqlTestDatabase(t, func(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+		if query != activityObservationQuery || len(args) != 2 || args[0].Value != int64(1) {
+			t.Fatal("expected a selected-car latest-position read, independent of closed history")
+		}
+		calls++
+		rows := activityTestRows(1, at.Add(time.Duration(calls-1)*8*time.Second), 0.0).(*friendSourceTestRows)
+		rows.values[0][0] = int64(80 + calls)
+		rows.values[0][4] = 1005.4 + float64(calls-1)*0.2
+		return rows, nil
+	}))
+	oldToken, oldProbe := apiToken, authProbeURL
+	apiToken, authProbeURL = "fixture-owner", ""
+	t.Cleanup(func() { apiToken, authProbeURL = oldToken, oldProbe })
+	for index := 0; index < 2; index++ {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/cars/1/companion-status?include=activity_observation", nil)
+		r.Header.Set("Authorization", "Bearer fixture-owner")
+		w := httptest.NewRecorder()
+		handleCompanionStatus(w, r, "1")
+		var body struct {
+			Data struct {
+				Observation *activityObservation `json:"activity_observation"`
+			} `json:"data"`
+		}
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &body) != nil {
+			t.Fatal("authenticated ongoing observation failed")
+		}
+		p := body.Data.Observation
+		if p == nil || p.DriveID == nil || *p.DriveID != 42 || p.CarID != 1 ||
+			p.PositionID != int64(81+index) || !p.RecordedAt.Equal(at.Add(time.Duration(index)*8*time.Second)) ||
+			p.Odometer == nil || math.Abs(*p.Odometer-(1005.4+float64(index)*0.2)) > 1e-8 {
+			t.Fatal("new ongoing position was replaced by a cached or closed-drive value")
+		}
+	}
+	if calls != 2 {
+		t.Fatal("each explicit live status read must query its latest observation")
+	}
+}
