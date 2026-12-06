@@ -35,6 +35,12 @@ TeslaMate 已上报的数据，不轮询 Tesla，也不会唤醒车辆。
 
 **需要部署服务器栈？[从 App Store 下载 HostBox](https://apps.apple.com/app/id6798103086)。** [产品说明与上线视频](https://my-tesla.app/hostbox/)介绍了如何直接在 iPhone 引导部署 VPS。
 
+## 多手机通知隔离（1.10.69）
+
+配对及更改偏好只更新该手机的installation。旧版`mode=replace`视为加入，不会移除其他手机；登记满8部时返回subscriber_limit，不会自动清理暂停或旧设备。未明确指定installation的DELETE一律拒绝，即使只剩一部手机。充电与导航锁屏卡片可分开选择，包括各车覆盖。
+
+服务器管理员认证后，可GET `/api/companion/v1/notifications/devices`查看别名、提醒类型与最后确认时间（不是送达回执），不返回token或relay密钥。移除须对该资源DELETE，带具名target_installation_id、revision、confirm_remove:true及操作手机识别header；目标设置已改变时须刷新再确认。一般偏好操作不会调用管理移除；管理权限来自服务器认证，不信任客户端自填iCloud分组或Apple ID。
+
 ## 导航锁屏实时活动
 
 1.7.0 读取 TeslaMate MQTT 真实上报的目的地导航与车辆行驶状态。兼容的 My T
