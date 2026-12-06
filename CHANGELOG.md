@@ -8,6 +8,12 @@ Reject contradictory SOC / malformed stream gear before low-battery transitions,
 
 # Changelog
 
+## 1.10.69 — Independent multi-phone notification settings
+
+- Treat old replacement enrollment as a safe join; require an explicit installation for unpairing and preserve every other device at capacity/reload.
+- Add authenticated, secret-free device inventory and revision-checked, explicitly confirmed removal of one old device.
+- Keep charging/navigation per-car preferences separate; preserve source, queue and session isolation. Report pending deliveries only for the requesting installation.
+
 ## 1.10.65
 
 - Add authenticated, bounded footprint parking places/history and opt-in timestamped GPS samples. Preserve unknown time, vehicle/range separation, existing response compatibility and database schema. See localized release notes and ROAD_PARKING_API.md.

@@ -87,6 +87,12 @@ not a replacement for TeslaMate or TeslaMateAPI.
 
 HostBox is the **deploy layer**; My T is the car UI. Neither app replaces the other.
 
+## Multiple-phone notification isolation (1.10.69)
+
+Pairing and changing a phone's choices update only its installation. Legacy `mode=replace` is accepted as a join and never removes another phone. At eight registered devices, a new device receives `subscriber_limit`; paused or old devices are not silently evicted. DELETE without an explicit installation identifier is rejected even if only one phone is registered. Charging and navigation Live Activity preferences remain independent, including per-car overrides.
+
+Authenticated server administrators can GET `/api/companion/v1/notifications/devices` for friendly names, enabled categories and last confirmation times (not delivery receipts). The list never returns relay secrets or tokens. Explicit removal uses DELETE on that resource with `target_installation_id`, `revision`, `confirm_remove: true`, plus the acting installation header. A changed target must be refreshed and confirmed again. Ordinary preference operations never call this management route. This is server administrator authority, not an Apple ID or a client-declared iCloud group.
+
 ## Why My T needs this companion
 
 [My T](https://apps.apple.com/app/id6780299502) is an iPhone client for viewing

@@ -188,6 +188,7 @@ func main() {
 	mux.HandleFunc("/api/v1/capabilities", handleCapabilities)
 	mux.HandleFunc("/api/v1/notifications/software-update/status", handleSoftwareNotificationStatus)
 	mux.HandleFunc("/api/v1/notifications/software-update/pair", handleSoftwareNotificationPair)
+	mux.HandleFunc("/api/v1/notifications/devices", handlePushDevices)
 	mux.HandleFunc("/api/v1/notifications/charging-live-activity/status", handleChargingNotificationStatus)
 	mux.HandleFunc("/api/v1/notifications/navigation-live-activity/status", handleNavigationNotificationStatus)
 	mux.HandleFunc("/api/v1/notifications/lock-secure", handleLockSecurePreferences)
@@ -233,7 +234,7 @@ func handleSoftwareNotificationPair(w http.ResponseWriter, r *http.Request) {
 			if err.Error() == "need_installation_id" {
 				writeJSON(w, http.StatusConflict, map[string]string{
 					"error":   "need_installation_id",
-					"message": "Multiple push subscribers are registered; send X-My-T-Installation to remove only this iPhone.",
+					"message": "Send X-My-T-Installation to remove only the explicitly identified iPhone.",
 				})
 				return
 			}
@@ -252,7 +253,11 @@ func handleSoftwareNotificationPair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid pairing"})
 		return
 	}
-	if strings.EqualFold(strings.TrimSpace(req.Status), "paused") && req.InstallationID != "" {
+	if selfID != "" && req.InstallationID != selfID {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "installation_mismatch"})
+		return
+	}
+	if strings.EqualFold(strings.TrimSpace(req.Status), "paused") && req.InstallationID != "" && req.RelaySecret == "" && req.RelayURL == "" {
 		result, err := pushRegistry.pause(req.InstallationID)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -300,11 +305,11 @@ func handleSoftwareNotificationPair(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, result)
-	go func(installationID string) {
-		if err := pushRegistry.reportVehicleRegistrations(installationID); err != nil {
+	go func(registry *pushSubscriberRegistry, installationID string) {
+		if err := registry.reportVehicleRegistrations(installationID); err != nil {
 			log.Printf("[warn] anonymous vehicle statistics: %v", err)
 		}
-	}(req.InstallationID)
+	}(pushRegistry, req.InstallationID)
 }
 
 func subscriberFeatureBecameActive(before, after map[string]any, key string) bool {
@@ -612,6 +617,9 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"low_battery_push",
 			"battery_observation",
 			"push_subscribers",
+			"push_device_management",
+			"push_device_isolation",
+			"split_live_activity_preferences",
 			"per_vehicle_push_preferences",
 			"vehicle_detail_status",
 			"door_detail_status",

@@ -35,6 +35,12 @@ MQTT 保留快照只建立基線，不會在安裝或重啟時誤報。通知可
 
 **需要部署伺服器堆疊？[從 App Store 下載 HostBox](https://apps.apple.com/app/id6798103086)。** [產品說明與上線影片](https://my-tesla.app/hostbox/zh-hant/)介紹如何直接在 iPhone 引導部署 VPS。
 
+## 多手機通知隔離（1.10.69）
+
+配對及更改偏好只更新該手機的installation。舊版`mode=replace`視為加入，不會移除其他手機；登記滿8部時回報subscriber_limit，不會自動清掉暫停或舊裝置。未明確指定installation的DELETE一律拒絕，即使只剩一部手機。充電與導航鎖屏卡片可分開選擇，包含各車覆寫。
+
+伺服器管理員認證後，可GET `/api/companion/v1/notifications/devices`查看別名、提醒類型與最後確認時間（不是送達回執），不回傳token或relay密鑰。移除須對該資源DELETE，帶具名target_installation_id、revision、confirm_remove:true與操作手機識別header；目標設定已變更時須重新整理再確認。一般偏好操作不會呼叫管理移除；管理權限來自伺服器認證，不信任客戶端自填iCloud群組或Apple ID。
+
 ## 導航鎖屏即時活動
 
 1.7.0 讀取 TeslaMate MQTT 真實回報的目的地導航及車輛行駛狀態。相容的 My T

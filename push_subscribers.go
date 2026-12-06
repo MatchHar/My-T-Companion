@@ -41,6 +41,7 @@ const (
 
 type pushSubscriber struct {
 	InstallationID         string                   `json:"installation_id"`
+	DeviceName             string                   `json:"device_name,omitempty"`
 	SourceID               string                   `json:"source_id,omitempty"`
 	RelayURL               string                   `json:"relay_url"`
 	RelaySecret            string                   `json:"relay_secret"`
@@ -469,11 +470,8 @@ func newPushSubscriberRegistry() *pushSubscriberRegistry {
 	r.load()
 	allCarsMigrated := r.migrateStoredCarFiltersLocked()
 	r.migrateLegacyPairingLocked()
-	prunedPaused := r.pruneExpiredPausedLocked(time.Now().UTC())
-	if prunedPaused {
-		r.syncLegacyPairingLocked()
-	}
-	if r.ensureVehicleNamespaceLocked() || allCarsMigrated || prunedPaused {
+	// Paused installations remain until an explicit device-management removal.
+	if r.ensureVehicleNamespaceLocked() || allCarsMigrated {
 		if err := r.saveLocked(); err != nil {
 			log.Printf("[warn] vehicle namespace save: %v", err)
 		}
@@ -614,6 +612,7 @@ func (r *pushSubscriberRegistry) migrateLegacyPairingLocked() {
 
 type pushPairRequest struct {
 	InstallationID         string                    `json:"installation_id"`
+	DeviceName             *string                   `json:"device_name,omitempty"`
 	SourceID               string                    `json:"source_id,omitempty"`
 	RelayURL               string                    `json:"relay_url"`
 	RelaySecret            string                    `json:"relay_secret"`
@@ -651,9 +650,10 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 	if strings.EqualFold(strings.TrimSpace(req.Status), string(pushStatusPaused)) {
 		status = pushStatusPaused
 	}
-	mode := strings.ToLower(strings.TrimSpace(req.Mode))
-	if mode != "replace" {
-		mode = "join"
+	// Legacy replace requests are safe joins. No client can silently evict
+	// another installation by pairing or changing its own preferences.
+	if req.DeviceName != nil && !validPushDeviceName(*req.DeviceName) {
+		return nil, fmt.Errorf("invalid_device_name")
 	}
 	var normalizedVehiclePreferences []vehiclePushPreferences
 	if req.VehiclePreferences != nil {
@@ -667,15 +667,10 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.pruneExpiredPausedLocked(time.Now().UTC())
 	idx := r.indexLocked(req.InstallationID)
 	known := idx >= 0
-	if !known && mode != "replace" && len(r.store.Subscribers) >= maxPushSubscribers {
-		pausedIdx := r.oldestPausedSubscriberIndexLocked()
-		if pausedIdx < 0 {
-			return nil, fmt.Errorf("subscriber_limit")
-		}
-		r.removeSubscriberAtLocked(pausedIdx, "capacity")
+	if !known && len(r.store.Subscribers) >= maxPushSubscribers {
+		return nil, fmt.Errorf("subscriber_limit")
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -686,6 +681,9 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 		sub = pushSubscriber{
 			InstallationID: req.InstallationID,
 		}
+	}
+	if req.DeviceName != nil {
+		sub.DeviceName = strings.TrimSpace(*req.DeviceName)
 	}
 	sub.RelayURL = req.RelayURL
 	sub.RelaySecret = req.RelaySecret
@@ -723,18 +721,7 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 		sub.VehiclePreferences = normalizedVehiclePreferences
 	}
 
-	if mode == "replace" {
-		kept := make([]pushSubscriber, 0, 1)
-		for _, existing := range r.store.Subscribers {
-			if existing.InstallationID == req.InstallationID {
-				continue
-			}
-			log.Printf("[info] push replace removed installation=%s", existing.InstallationID[:8])
-		}
-		kept = append(kept, sub)
-		r.store.Subscribers = kept
-		r.removeOutboxExceptLocked(req.InstallationID)
-	} else if known {
+	if known {
 		r.store.Subscribers[idx] = sub
 	} else {
 		r.store.Subscribers = append(r.store.Subscribers, sub)
@@ -771,18 +758,9 @@ func (r *pushSubscriberRegistry) unsubscribe(installationID string) (map[string]
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if strings.TrimSpace(installationID) == "" {
-		if len(r.store.Subscribers) > 1 {
-			return nil, fmt.Errorf("need_installation_id")
-		}
-		r.store.Subscribers = nil
-		r.store.Outbox = nil
-		r.store.LiveActivitySessions = nil
-		if err := r.saveLocked(); err != nil {
-			return nil, err
-		}
-		r.syncLegacyPairingLocked()
-		return r.snapshotLocked(""), nil
+		return nil, fmt.Errorf("need_installation_id")
 	}
+
 	next := r.store.Subscribers[:0]
 	for _, sub := range r.store.Subscribers {
 		if sub.InstallationID != installationID {
@@ -842,7 +820,7 @@ func (r *pushSubscriberRegistry) snapshotLocked(installationID string) map[strin
 		"subscriber_count":   len(r.store.Subscribers),
 		"active_count":       active,
 		"other_active":       others,
-		"pending_deliveries": len(r.store.Outbox),
+		"pending_deliveries": r.pendingForInstallationLocked(installationID),
 		"known":              self != "absent",
 	}
 	if prefs != nil {

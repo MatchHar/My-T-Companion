@@ -300,53 +300,27 @@ func TestPushSubscriberRejectsInvalidVehiclePreferencesWithoutChangingRegistry(t
 	}
 }
 
-func TestPushSubscriberAtCapacityEvictsOnlyOldestPaused(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("PUSH_STATE_PATH", filepath.Join(dir, "software-notifications.json"))
+func TestPushSubscriberAtCapacityPreservesOtherPausedPhones(t *testing.T) {
+	t.Setenv("PUSH_STATE_PATH", filepath.Join(t.TempDir(), "software-notifications.json"))
 	reg := newPushSubscriberRegistry()
 	on := true
-	activeID, activeSecret, url := testInstallation()
-	if _, err := reg.upsert(pushPairRequest{InstallationID: activeID, RelayURL: url, RelaySecret: activeSecret, SoftwareUpdate: &on}); err != nil {
-		t.Fatal(err)
-	}
-	pausedIDs := make([]string, 0, maxPushSubscribers-1)
-	base := time.Now().UTC().Add(-24 * time.Hour)
-	for index := 0; index < maxPushSubscribers-1; index++ {
-		id, secret, _ := testInstallation()
-		if _, err := reg.upsert(pushPairRequest{InstallationID: id, RelayURL: url, RelaySecret: secret, SoftwareUpdate: &on}); err != nil {
+	for i := 0; i < maxPushSubscribers; i++ {
+		id, secret, url := testInstallation()
+		if _, err := reg.upsert(pushPairRequest{InstallationID: id, RelaySecret: secret, RelayURL: url, SoftwareUpdate: &on}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := reg.pause(id); err != nil {
-			t.Fatal(err)
+		if i > 0 {
+			reg.pause(id)
 		}
-		pausedIDs = append(pausedIDs, id)
-		reg.mu.Lock()
-		position := reg.indexLocked(id)
-		stamp := base.Add(time.Duration(index) * time.Hour).Format(time.RFC3339)
-		reg.store.Subscribers[position].LastSeenAt = stamp
-		reg.store.Subscribers[position].UpdatedAt = stamp
-		reg.mu.Unlock()
 	}
-	expires := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
-	reg.mu.Lock()
-	reg.store.Outbox = append(reg.store.Outbox,
-		queuedPush{ID: "oldest", InstallationID: pausedIDs[0], Payload: json.RawMessage(`{"type":"test"}`), ExpiresAt: expires},
-		queuedPush{ID: "newer", InstallationID: pausedIDs[1], Payload: json.RawMessage(`{"type":"test"}`), ExpiresAt: expires},
-	)
-	reg.mu.Unlock()
-	newID, newSecret, _ := testInstallation()
-	snapshot, err := reg.upsert(pushPairRequest{InstallationID: newID, RelayURL: url, RelaySecret: newSecret, SoftwareUpdate: &on})
-	if err != nil {
-		t.Fatal(err)
+	before, _ := json.Marshal(reg.store)
+	id, secret, url := testInstallation()
+	if _, err := reg.upsert(pushPairRequest{InstallationID: id, RelaySecret: secret, RelayURL: url, Mode: "replace", SoftwareUpdate: &on}); err == nil || err.Error() != "subscriber_limit" {
+		t.Fatalf("capacity must not evict another phone: %v", err)
 	}
-	if snapshot["subscriber_count"] != maxPushSubscribers || snapshot["active_count"] != 2 {
-		t.Fatalf("unexpected snapshot after paused eviction: %v", snapshot)
-	}
-	if reg.snapshot(activeID)["self_status"] != "active" || reg.snapshot(pausedIDs[0])["self_status"] != "absent" || reg.snapshot(pausedIDs[1])["self_status"] != "paused" {
-		t.Fatal("capacity eviction did not preserve active/newer paused phones")
-	}
-	if snapshot["pending_deliveries"] != 1 {
-		t.Fatalf("only evicted phone outbox should be removed: %v", snapshot)
+	after, _ := json.Marshal(reg.store)
+	if !bytes.Equal(before, after) {
+		t.Fatal("another phone changed at capacity")
 	}
 }
 
@@ -398,7 +372,7 @@ func TestPushSubscriberKnownPausedReactivatesAtCapacity(t *testing.T) {
 	}
 }
 
-func TestPushSubscriberReloadPrunesExpiredPausedPhone(t *testing.T) {
+func TestPushSubscriberReloadPreservesPausedPhoneUntilExplicitRemoval(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PUSH_STATE_PATH", filepath.Join(dir, "software-notifications.json"))
 	reg := newPushSubscriberRegistry()
@@ -423,8 +397,8 @@ func TestPushSubscriberReloadPrunesExpiredPausedPhone(t *testing.T) {
 	if reloaded.snapshot(activeID)["self_status"] != "active" {
 		t.Fatal("retention cleanup removed active phone")
 	}
-	if snapshot := reloaded.snapshot(pausedID); snapshot["self_status"] != "absent" || snapshot["pending_deliveries"] != 0 {
-		t.Fatalf("expired paused phone survived reload: %v", snapshot)
+	if snapshot := reloaded.snapshot(pausedID); snapshot["self_status"] != "paused" {
+		t.Fatalf("paused phone should be preserved on reload: %v", snapshot)
 	}
 }
 
@@ -539,7 +513,7 @@ func TestPushSubscriberDeleteWithoutIDRejectedWhenMany(t *testing.T) {
 	}
 }
 
-func TestPushSubscriberReplaceRemovesOthers(t *testing.T) {
+func TestPushSubscriberLegacyReplacePreservesOthers(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PUSH_STATE_PATH", filepath.Join(dir, "software-notifications.json"))
 	reg := newPushSubscriberRegistry()
@@ -558,8 +532,8 @@ func TestPushSubscriberReplaceRemovesOthers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out["subscriber_count"] != 1 {
-		t.Fatalf("replace should leave one, got %v", out)
+	if out["subscriber_count"] != 2 {
+		t.Fatalf("legacy replace must preserve both, got %v", out)
 	}
 	if out["self_status"] != "active" {
 		t.Fatalf("self=%v", out["self_status"])
