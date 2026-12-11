@@ -124,6 +124,7 @@ views when `/api/companion/v1/capabilities` is available.
 | --- | --- | --- |
 | Trips, charging, statistics | Normal TeslaMate API data | Unchanged |
 | Basic parking history | Available from ordinary trip/parking records | Unchanged |
+| Parking cabin/outside temperature timeline | Only real saved values already returned by ordinary APIs | Owner-authenticated, read-only TeslaMate `positions` history; record time is shown, missing/sleeping intervals remain gaps |
 | Sleep and wake timeline | May be incomplete; My T does not estimate missing events | Full TeslaMate-recorded state sequence |
 | Parking battery/range change | Shown only when real observations already exist | Real transition-boundary observations within 30 minutes |
 | Charging while parked | Existing charging sessions remain visible | Charging can be placed alongside the state timeline |
@@ -239,6 +240,7 @@ its own retention period; available history follows the TeslaMate database.
 
 | Companion version | Capability added |
 | --- | --- |
+| 1.10.71 | Owner-authenticated parking temperature history from saved TeslaMate positions; no wake, sampling, schema migration, or inferred sleep values |
 | 1.10.48 | Defer trip-start banner until start_name is known (or ~8s) so alerts can show from→to |
 | 1.10.47 | Friend Together vehicle lookup uses the working TeslaMate Postgres DSN |
 | 1.10.46 | Installer copies `internal/` into the Docker build context so HostBox upgrades of Friend Together succeed |

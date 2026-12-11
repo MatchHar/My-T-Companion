@@ -30,7 +30,7 @@ func TestCanonicalCapabilitiesAndLegacyShareContract(t *testing.T) {
 		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil || body.Service != "my-t-companion" || body.Owner.Prefix != ownerAPIPrefix || body.Owner.Version != 1 {
 			t.Fatalf("invalid capabilities contract for %s: %d", prefix, response.Code)
 		}
-		for _, path := range []string{"capabilities", "cars/1/states", "cars/1/tire-pressure-history"} {
+		for _, path := range []string{"capabilities", "cars/1/states", "cars/1/tire-pressure-history", "cars/1/parking-temperature-history"} {
 			request := httptest.NewRequest("DELETE", prefix+path, nil)
 			request.Header.Set("Authorization", "Bearer fixture-owner")
 			response := httptest.NewRecorder()
@@ -54,6 +54,7 @@ func TestCanonicalOwnerBoundary(t *testing.T) {
 	}{
 		{"/api/companion/v1/capabilities", true, 204, "/api/v1/capabilities"},
 		{"/api/companion/v1/cars/2/tire-pressure-history?limit=200", true, 204, "/api/v1/cars/2/tire-pressure-history"},
+		{"/api/companion/v1/cars/2/parking-temperature-history?from=2026-08-20T12:00:00Z", true, 204, "/api/v1/cars/2/parking-temperature-history"},
 		{"/api/companion/v1/notifications/software-update/pair", true, 204, "/api/v1/notifications/software-update/pair"},
 		{"/api/companion/v1/friend-together/invitations/abc/cancel", true, 204, "/api/v1/friend-together/invitations/abc/cancel"},
 		{"/api/companion/v1/friend-together/requests/abc/approve", true, 204, "/api/v1/friend-together/requests/abc/approve"},

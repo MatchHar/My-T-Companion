@@ -39,6 +39,7 @@ var (
 	parkingEventsPath      = regexp.MustCompile(`^/api/v1/cars/(\d+)/parking-events$`)
 	companionStatusPath    = regexp.MustCompile(`^/api/v1/cars/(\d+)/companion-status$`)
 	chargeSettingsSyncPath = regexp.MustCompile(`^/api/v1/cars/(\d+)/charging-settings-sync$`)
+	parkingTemperaturePath = regexp.MustCompile(`^/api/v1/cars/(\d+)/parking-temperature-history$`)
 	softwarePush           *softwareNotificationMonitor
 	chargingPush           *chargingNotificationMonitor
 	navigationPush         *navigationNotificationMonitor
@@ -643,6 +644,7 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		payload["capabilities"] = append(payload["capabilities"].([]string), "friend_together_v1")
 	}
 	addTireHistoryCapability(r.Context(), payload)
+	addParkingTemperatureCapability(r.Context(), payload)
 	addRoadCoverageCapability(payload)
 	if db != nil {
 		payload["capabilities"] = append(payload["capabilities"].([]string), roadParkingCapability)
@@ -687,6 +689,10 @@ func handleStates(w http.ResponseWriter, r *http.Request) {
 	}
 	if matches := tireHistoryPath.FindStringSubmatch(r.URL.Path); len(matches) == 2 {
 		handleTirePressureHistory(w, r, matches[1])
+		return
+	}
+	if matches := parkingTemperaturePath.FindStringSubmatch(r.URL.Path); len(matches) == 2 {
+		handleParkingTemperatureHistory(w, r, matches[1])
 		return
 	}
 	if matches := roadCoveragePath.FindStringSubmatch(r.URL.Path); len(matches) == 2 {

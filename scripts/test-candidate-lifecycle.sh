@@ -233,7 +233,7 @@ CREATE TABLE drives (id bigint PRIMARY KEY, car_id integer REFERENCES cars(id), 
 CREATE TABLE positions (
   id bigint PRIMARY KEY, car_id integer REFERENCES cars(id), date timestamp(6) NOT NULL,
   tpms_pressure_fl numeric, tpms_pressure_fr numeric, tpms_pressure_rl numeric, tpms_pressure_rr numeric,
-  outside_temp numeric, speed integer, drive_id bigint REFERENCES drives(id), battery_level integer,
+  inside_temp numeric, outside_temp numeric, speed integer, drive_id bigint REFERENCES drives(id), battery_level integer,
   rated_battery_range_km numeric, latitude numeric, longitude numeric, odometer numeric, address_id integer
 );
 CREATE TABLE charging_processes (id bigint PRIMARY KEY, car_id integer REFERENCES cars(id), position_id bigint REFERENCES positions(id), start_date timestamp(6), end_date timestamp(6));
@@ -246,11 +246,11 @@ CREATE INDEX ON positions USING brin(date);
 INSERT INTO car_settings VALUES (1,true),(2,true);
 INSERT INTO cars VALUES (1,'Synthetic car',1),(2,'Other synthetic car',2);
 INSERT INTO drives (id,car_id,start_date,end_date) VALUES (101,1,'2026-10-11 12:00:00.123456',NULL);
-INSERT INTO positions (id,car_id,date,tpms_pressure_fl,tpms_pressure_fr,tpms_pressure_rl,tpms_pressure_rr,outside_temp,speed,battery_level,rated_battery_range_km,latitude,longitude,odometer) VALUES
- (1,1,'2026-10-11 12:00:00.123456',2.875,NULL,0,2.9,-12.75,0,50,300,43,-79,1000),
- (2,1,'2026-10-11 12:00:00.123456',2.8,2.9,2.8,2.9,15,25,49,294,43.001,-79,1000.1),
- (3,1,'2026-10-11 12:01:00',2.7,2.8,2.7,2.8,16,30,48,288,43.002,-79,1000.2),
- (4,2,'2026-10-11 12:01:00',3,3,3,3,17,0,60,360,44,-78,2000);
+INSERT INTO positions (id,car_id,date,tpms_pressure_fl,tpms_pressure_fr,tpms_pressure_rl,tpms_pressure_rr,inside_temp,outside_temp,speed,battery_level,rated_battery_range_km,latitude,longitude,odometer) VALUES
+ (1,1,'2026-10-11 12:00:00.123456',2.875,NULL,0,2.9,0,-12.75,0,50,300,43,-79,1000),
+ (2,1,'2026-10-11 12:00:00.123456',2.8,2.9,2.8,2.9,NULL,15,25,49,294,43.001,-79,1000.1),
+ (3,1,'2026-10-11 12:01:00',2.7,2.8,2.7,2.8,21,16,30,48,288,43.002,-79,1000.2),
+ (4,2,'2026-10-11 12:01:00',3,3,3,3,19,17,0,60,360,44,-78,2000);
 UPDATE positions SET drive_id=101 WHERE car_id=1;
 INSERT INTO states VALUES (1,1,'online','2026-10-11 11:59:00','2026-10-11 12:02:00');
 CREATE ROLE fixture_reader LOGIN PASSWORD 'synthetic-candidate-reader-only';
@@ -283,6 +283,7 @@ verify_health() {
   jq -e --arg v "$version" '.version == $v and (.capabilities | index("friend_together_v1") != null)' "$work_dir/capabilities.json" >/dev/null
   if [[ "$version" == "$target" ]]; then
     jq -e '.sql_features | .states.supported == true and .current_drive.supported == true and .friend_source.supported == true and .mqtt_fleet.supported == true' "$work_dir/capabilities.json" >/dev/null
+    jq -e '.parking_temperature_history.supported == true and (.capabilities | index("parking_temperature_history_v1") != null)' "$work_dir/capabilities.json" >/dev/null
   fi
   [[ "$(curl --silent --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1/api/v1/capabilities)" == 401 ]] || fail 'Unauthenticated capabilities accepted.'
   stack ps -q database mosquitto teslamateapi | sort | cmp -s "$work_dir/stack-identities" - || fail 'Unrelated stack containers changed.'
@@ -296,6 +297,12 @@ verify_sql_reads() {
   request http://127.0.0.1/api/v1/cars/1/navigation/current-drive > "$work_dir/current-drive.json"
   jq -e '.data.car.car_id == 1 and (.data.drive | .drive_id == 101 and .is_ongoing == true and .data_status == "available" and .returned_count == 3 and ([.points[].id] == [1,2,3]) and .first_point.id == 1 and .points[-1].speed == 30)' "$work_dir/current-drive.json" >/dev/null
   [[ "$(curl --silent --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1/api/v1/cars/1/tire-pressure-history)" == 401 ]] || fail 'Unauthenticated SQL history accepted.'
+  if [[ "$(jq -r '.version' "$work_dir/capabilities.json")" == "$target" ]]; then
+    request --get --data-urlencode from=2026-10-11T12:00:00Z --data-urlencode to=2026-10-11T12:02:00Z \
+      --data-urlencode limit=10 http://127.0.0.1/api/v1/cars/1/parking-temperature-history > "$work_dir/parking-temperatures.json"
+    jq -e '.data.returned_count == 3 and ([.data.points[].position_id] == [3,2,1]) and (.data.points[0] | .inside_temp == 21 and .outside_temp == 16) and (.data.points[1] | .inside_temp == null and .outside_temp == 15) and (.data.points[2] | .inside_temp == 0 and .outside_temp == -12.75) and .meta.sensor_measurement_timestamps_available == false' "$work_dir/parking-temperatures.json" >/dev/null
+    [[ "$(curl --silent --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1/api/v1/cars/1/parking-temperature-history)" == 401 ]] || fail 'Unauthenticated parking temperature history accepted.'
+  fi
 }
 mqtt_pub() { stack exec -T mosquitto mosquitto_pub -h localhost "$@"; }
 verify_charging_observation_candidate() {

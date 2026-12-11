@@ -60,6 +60,17 @@ and updater backup for rollback; reverting Companion does not remove TeslaMate
 history. Release publication, live endpoint acceptance and signed-catalog
 promotion are separate gates, not implied by local tests.
 
+## Parking temperature history in 1.10.71
+
+The optional, owner-authenticated read-only endpoint reads the TeslaMate
+`positions` values already retained for the car. It reports the database record
+time, not a sensor measurement time. Null values and sleep gaps remain unknown;
+the service does not wake the vehicle, sample, interpolate or migrate the
+database. Custom proxies need to forward
+`/api/v1/cars/{id}/parking-temperature-history`; the provided Caddy/Nginx
+snippets and installer include it. Schema unsupported, database unavailable,
+and empty history have distinct responses. See the [API contract](docs/parking-temperature-history.md).
+
 ## Companion 1.10.54 TeslaMate 4.3 compatibility
 
 These features are introduced in Companion `1.10.54`; existing self-hosted

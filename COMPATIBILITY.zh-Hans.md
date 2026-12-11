@@ -48,6 +48,11 @@ My T 胎压历史页面需等待兼容的 App 构建发布。旧客户端的停�
 TeslaMate 历史。版本发布、线上接口验收与签名目录推广是独立步骤，本地测试
 通过不代表这些步骤已经完成。
 
+## 1.10.71 停车温度历史
+
+可选的车主认证只读接口读取 TeslaMate 已保留的 `positions` 温度。时间代表数据库位置记录时间，不是传感器测量时间。空值及休眠缺口保持未知；服务不唤醒车辆、不采样、不插值，也不迁移数据库。自定义代理需转发
+`/api/v1/cars/{id}/parking-temperature-history`；附带的 Caddy/Nginx 示例与安装器已包含此路由。不支持结构、数据库不可用及无历史会分别返回。详见[接口契约](docs/parking-temperature-history.md)。
+
 ## Companion 1.10.54 TeslaMate 4.3 兼容性
 
 本节功能由 Companion `1.10.54` 引入；既有自托管的 Companion 1.10.53 服务
