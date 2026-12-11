@@ -114,6 +114,10 @@ func parseTeslaMateMQTTTopic(topic string) (int, string, bool) {
 	return id, parts[1], true
 }
 func acceptTeslaMateMQTTMessage(message mqtt.Message, monitor ...string) (int, string, bool) {
+	return acceptTeslaMateMQTTMessageAt(message, time.Now().UTC(), monitor...)
+}
+
+func acceptTeslaMateMQTTMessageAt(message mqtt.Message, at time.Time, monitor ...string) (int, string, bool) {
 	id, field, ok := parseTeslaMateMQTTTopic(message.Topic())
 	if !ok || message.Duplicate() || len(message.Payload()) > 16<<10 || !mqttCarEligible(id) {
 		return 0, "", false
@@ -123,7 +127,7 @@ func acceptTeslaMateMQTTMessage(message mqtt.Message, monitor ...string) (int, s
 		if len(monitor) > 0 {
 			kind = monitor[0]
 		}
-		runtime.record(id, kind, field, message, time.Now().UTC())
+		runtime.record(id, kind, field, message, at)
 	}
 	return id, field, true
 }
@@ -293,7 +297,11 @@ func mqttReceiptValueStatus(field string, payload []byte) string {
 		if parseMQTTBool(raw) == nil {
 			return "invalid"
 		}
-	case "battery_level", "download_perc", "install_perc":
+	case "download_perc", "install_perc":
+		if _, ok := softwarePercent(raw); !ok {
+			return "invalid"
+		}
+	case "battery_level":
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 || n > 100 {
 			return "invalid"

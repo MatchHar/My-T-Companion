@@ -70,13 +70,14 @@ type softwareNotificationEvent struct {
 }
 
 type carSoftwareState struct {
-	DisplayName              string `json:"display_name,omitempty"`
-	Version                  string `json:"version,omitempty"`
-	UpdateAvailable          bool   `json:"update_available"`
-	UpdateVersion            string `json:"update_version,omitempty"`
-	UpdateAvailabilityStatus string `json:"update_availability_status,omitempty"`
-	DownloadPercent          int    `json:"download_percent,omitempty"`
-	InstallPercent           int    `json:"install_percent,omitempty"`
+	Episodes                 []softwareUpdateEpisode `json:"episodes,omitempty"`
+	DisplayName              string                  `json:"display_name,omitempty"`
+	Version                  string                  `json:"version,omitempty"`
+	UpdateAvailable          bool                    `json:"update_available"`
+	UpdateVersion            string                  `json:"update_version,omitempty"`
+	UpdateAvailabilityStatus string                  `json:"update_availability_status,omitempty"`
+	DownloadPercent          int                     `json:"download_percent,omitempty"`
+	InstallPercent           int                     `json:"install_percent,omitempty"`
 }
 
 type softwareNotificationStore struct {
@@ -254,7 +255,7 @@ func (m *softwareNotificationMonitor) start() {
 func softwareNotificationTopics() map[string]byte {
 	return teslaMateMQTTTopics([]string{
 		"display_name", "version", "update_available", "update_version",
-		"software_update", "download_perc", "install_perc",
+		"software_update", "download_perc", "install_perc", "state",
 	})
 }
 
@@ -396,16 +397,17 @@ func (m *softwareNotificationMonitor) stop() {
 }
 
 func (m *softwareNotificationMonitor) handleMQTTMessage(_ mqtt.Client, message mqtt.Message) {
-	carID, field, ok := acceptTeslaMateMQTTMessage(message, "software")
+	at := time.Now().UTC()
+	carID, field, ok := acceptTeslaMateMQTTMessageAt(message, at, "software")
 	if !ok || message.Duplicate() {
 		return
 	}
 	switch field {
-	case "display_name", "version", "update_available", "update_version", "software_update", "download_perc", "install_perc":
+	case "display_name", "version", "update_available", "update_version", "software_update", "download_perc", "install_perc", "state":
 	default:
 		return
 	}
-	m.observeMessage(carID, field, strings.TrimSpace(string(message.Payload())), time.Now().UTC(), message.Retained())
+	m.observeMessage(carID, field, strings.TrimSpace(string(message.Payload())), at, message.Retained())
 }
 
 func (m *softwareNotificationMonitor) observe(carID int, field, value string, observedAt time.Time) {
@@ -506,9 +508,14 @@ func (m *softwareNotificationMonitor) observeMessage(carID int, field, value str
 		}
 		baseline.AggregateInitialized = comparable
 	case "download_perc":
-		state.DownloadPercent, _ = strconv.Atoi(value)
+		if n, ok := softwarePercent(value); ok {
+			state.DownloadPercent = int(n)
+		}
 	case "install_perc":
-		state.InstallPercent, _ = strconv.Atoi(value)
+		if n, ok := softwarePercent(value); ok {
+			state.InstallPercent = int(n)
+		}
+	case "state": // installation phase is handled by the lifecycle recorder
 	default:
 		m.mu.Unlock()
 		return
@@ -523,6 +530,7 @@ func (m *softwareNotificationMonitor) observeMessage(carID int, field, value str
 			eventType, eventVersion = "update_available", baseline.LiveUpdateVersion
 		}
 	}
+	state.observeLifecycle(field, value, observedAt, retained)
 	m.observations[carID] = baseline
 	m.store.Cars[carID] = state
 	_ = m.saveLocked()
@@ -664,6 +672,7 @@ func (m *softwareNotificationMonitor) carState(carID int) carSoftwareState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.store.Cars[carID]
+	state.Episodes = append([]softwareUpdateEpisode(nil), state.Episodes...)
 	baseline, known := m.observations[carID]
 	if !known || baseline.AggregateSeen && !baseline.AggregateInitialized ||
 		!baseline.AggregateSeen && !baseline.AvailableKnown {
