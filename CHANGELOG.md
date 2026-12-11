@@ -1,3 +1,11 @@
+# 1.10.71 — Parking temperature history
+
+- Add an owner-authenticated, read-only history endpoint for cabin and outside
+  temperature values already saved in TeslaMate `positions`. Preserve record
+  timestamps, missing values and sleep gaps; never wake, sample, interpolate,
+  or migrate the database. Distinguish unavailable and unsupported history from
+  a valid empty result. See the API contract and localized release notes.
+
 # 1.10.67 — Original battery observation recovery
 
 Opt-in owner status returns the latest valid same-car original positions/charges SOC and paired ranges with original time, bounded to two seconds. Healthy clients/ordinary polls unchanged; no vehicle/database/settings mutation. My T 8.06/828 integration is planned; server publication alone is not client availability. Keeps 1.10.66 low-battery guards. See release notes for actual local tests and pending live acceptance.

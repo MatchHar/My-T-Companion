@@ -48,6 +48,11 @@ My T 胎壓歷史頁面需等待相容的 App 建置版本發布。舊用戶端�
 TeslaMate 歷史。版本發布、線上介面驗收與簽章目錄推廣是獨立步驟，本機測試
 通過不代表這些步驟已經完成。
 
+## 1.10.71 停車溫度歷史
+
+選用的車主認證唯讀介面讀取 TeslaMate 已保留的 `positions` 溫度。時間代表資料庫位置紀錄時間，不是感測器測量時間。空值及休眠缺口維持未知；服務不喚醒車輛、不採樣、不插值，也不遷移資料庫。自訂代理需轉送
+`/api/v1/cars/{id}/parking-temperature-history`；隨附的 Caddy/Nginx 範例與安裝器已包含此路由。不支援結構、資料庫不可用及無歷史會分開回報。詳見[介面契約](docs/parking-temperature-history.md)。
+
 ## Companion 1.10.54 TeslaMate 4.3 相容性
 
 本節功能由 Companion `1.10.54` 引入；既有自行託管的 Companion 1.10.53 服務
