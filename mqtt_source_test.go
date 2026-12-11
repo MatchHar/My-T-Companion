@@ -178,7 +178,7 @@ func TestMQTTSoftwarePercentRequiresKnownCurrentReceipt(t *testing.T) {
 	if mqttSoftwarePercent(1, "download_perc", 0) != 0 {
 		t.Fatal("actual zero was lost")
 	}
-	for _, value := range []string{"null", "junk", "101", "NaN", "10.0", "1e1"} {
+	for _, value := range []string{"null", "junk", "101", "NaN", "Infinity", "-0.5"} {
 		message.payload = []byte(value)
 		acceptTeslaMateMQTTMessage(message, "software")
 		if mqttSoftwarePercent(1, "download_perc", 0) != nil {

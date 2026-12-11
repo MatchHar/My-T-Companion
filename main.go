@@ -893,6 +893,7 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 			"install_percent":             mqttSoftwarePercent(carID, "install_perc", software.InstallPercent),
 			"mqtt_connected":              mqttConnected,
 			"mqtt_diagnostics":            mqttSourceDiagnostics(carID),
+			"software_observation":        softwareObservationPayload(carID, software),
 			"door_mqtt_diagnostics":       doorDiagnostics,
 		},
 	})
