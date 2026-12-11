@@ -5,3 +5,5 @@
 - Preserve existing multi-phone notification preferences, pairing, routing and data storage. Missing historical milestones remain unknown. No Tesla wake or vehicle command is added.
 
 Validation: complete Go tests/race/vet and release boundary checks; CI additionally runs isolated PostgreSQL fixtures, dependency scanning, installer/rollback and release-archive checks. Upgrade keeps the existing data volume; roll back with the verified updater backup if health fails.
+
+- Update Go to 1.26.12 and golang.org/x/net to v0.64.0 for the network-processing security fixes detected by the release scan.
