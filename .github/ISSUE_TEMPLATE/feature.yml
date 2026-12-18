@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a change for a self-hosted Companion deployment
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: Use fictional examples only. Report vulnerabilities through the private security link.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Which task is difficult today?
+      description: Identify the Companion feature and describe the current behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a successful outcome look like?
+      description: Include a synthetic example and expected behavior if a data source is missing.
+    validations:
+      required: true
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Deployment, privacy and compatibility considerations
