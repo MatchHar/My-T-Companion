@@ -272,6 +272,10 @@ func handleSoftwareNotificationPair(w http.ResponseWriter, r *http.Request) {
 	result, err := pushRegistry.upsert(req)
 	if err != nil {
 		status := http.StatusBadRequest
+		if err.Error() == "device_removed" {
+			writeJSON(w, http.StatusConflict, result)
+			return
+		}
 		if err.Error() == "subscriber_limit" {
 			status = http.StatusConflict
 		}
@@ -616,6 +620,7 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"parking_climate_events",
 			"lock_secure_push",
 			"low_battery_push",
+			"charge_notices_v1",
 			"battery_observation",
 			"push_subscribers",
 			"push_device_management",

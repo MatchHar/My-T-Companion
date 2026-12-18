@@ -40,6 +40,7 @@ const (
 )
 
 type pushSubscriber struct {
+	ChargeNotices          *chargeNoticePreferences `json:"charge_notices,omitempty"`
 	InstallationID         string                   `json:"installation_id"`
 	DeviceName             string                   `json:"device_name,omitempty"`
 	SourceID               string                   `json:"source_id,omitempty"`
@@ -149,9 +150,10 @@ func (s pushSubscriber) pairing() softwarePushPairing {
 }
 
 type pushSubscriberStore struct {
-	Subscribers      []pushSubscriber `json:"subscribers"`
-	Outbox           []queuedPush     `json:"outbox,omitempty"`
-	VehicleNamespace string           `json:"vehicle_namespace,omitempty"`
+	Removed          map[string]string `json:"removed,omitempty"`
+	Subscribers      []pushSubscriber  `json:"subscribers"`
+	Outbox           []queuedPush      `json:"outbox,omitempty"`
+	VehicleNamespace string            `json:"vehicle_namespace,omitempty"`
 	// A local authorization record permits only cleanup for the same previously
 	// admitted installation/source/car/session after its ordinary preference is off.
 	LiveActivitySessions map[string]string `json:"live_activity_sessions,omitempty"`
@@ -229,6 +231,8 @@ func pushEventFeature(eventType string) (string, bool) {
 		return "software_update", false
 	case "vehicle_lock_secure":
 		return "lock_secure", false
+	case "vehicle_charge_notice":
+		return "charge_notices", false
 	case "vehicle_low_battery", "vehicle_low_battery_severe", "vehicle_low_battery_reminder":
 		return "low_battery", false
 	case "charging_started", "charging_updated":
@@ -252,6 +256,8 @@ func subscriberWantsPushFeature(sub pushSubscriber, carID int, feature string) b
 		return sub.wantsSoftwareUpdate(carID)
 	case "lock_secure":
 		return sub.wantsLockSecure(carID)
+	case "charge_notices":
+		return sub.ChargeNotices.applies(carID)
 	case "low_battery":
 		return sub.wantsLowBattery(carID)
 	case "charging_live_activity":
@@ -571,7 +577,7 @@ func (r *pushSubscriberRegistry) ensureVehicleNamespaceLocked() bool {
 }
 
 func (r *pushSubscriberRegistry) migrateLegacyPairingLocked() {
-	if len(r.store.Subscribers) > 0 {
+	if len(r.store.Subscribers) > 0 || len(r.store.Removed) > 0 {
 		return
 	}
 	pairingPath := filepath.Join(filepath.Dir(r.path), "software-push-pairing.json")
@@ -611,6 +617,8 @@ func (r *pushSubscriberRegistry) migrateLegacyPairingLocked() {
 }
 
 type pushPairRequest struct {
+	Rejoin                 string                    `json:"rejoin_revision,omitempty"`
+	ChargeNotices          *chargeNoticePreferences  `json:"charge_notices,omitempty"`
 	InstallationID         string                    `json:"installation_id"`
 	DeviceName             *string                   `json:"device_name,omitempty"`
 	SourceID               string                    `json:"source_id,omitempty"`
@@ -629,6 +637,9 @@ type pushPairRequest struct {
 }
 
 func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, error) {
+	if !req.ChargeNotices.valid() {
+		return nil, fmt.Errorf("invalid charge notice settings")
+	}
 	if len(req.InstallationID) != 48 {
 		return nil, fmt.Errorf("missing pairing values")
 	}
@@ -667,6 +678,10 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	revision := r.store.Removed[req.InstallationID]
+	if revision != "" && (status != pushStatusActive || req.Rejoin != revision) {
+		return map[string]any{"error": "device_removed", "revision": revision}, fmt.Errorf("device_removed")
+	}
 	idx := r.indexLocked(req.InstallationID)
 	known := idx >= 0
 	if !known && len(r.store.Subscribers) >= maxPushSubscribers {
@@ -711,6 +726,9 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 	if req.NavigationTripAlerts != nil {
 		sub.NavigationTripAlerts = *req.NavigationTripAlerts
 	}
+	if req.ChargeNotices != nil {
+		sub.ChargeNotices = req.ChargeNotices
+	}
 	if req.LowBattery != nil {
 		sub.LowBattery = *req.LowBattery
 	}
@@ -721,6 +739,10 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 		sub.VehiclePreferences = normalizedVehiclePreferences
 	}
 
+	previous := append([]pushSubscriber(nil), r.store.Subscribers...)
+	if revision != "" {
+		delete(r.store.Removed, req.InstallationID)
+	}
 	if known {
 		r.store.Subscribers[idx] = sub
 	} else {
@@ -728,10 +750,19 @@ func (r *pushSubscriberRegistry) upsert(req pushPairRequest) (map[string]any, er
 	}
 
 	if err := r.saveLocked(); err != nil {
+		r.store.Subscribers = previous
+		if revision != "" {
+			r.store.Removed[req.InstallationID] = revision
+		}
 		return nil, err
 	}
 	r.syncLegacyPairingLocked()
-	return r.snapshotLocked(req.InstallationID), nil
+	result := r.snapshotLocked(req.InstallationID)
+	// Never put home coordinates in status GETs or another phone's device list.
+	if req.ChargeNotices != nil {
+		result["charge_notices"] = sub.ChargeNotices
+	}
+	return result, nil
 }
 
 func (r *pushSubscriberRegistry) pause(installationID string) (map[string]any, error) {
@@ -830,6 +861,7 @@ func (r *pushSubscriberRegistry) snapshotLocked(installationID string) map[strin
 		result["navigation_live_activity"] = prefs.NavigationLiveActivity
 		result["navigation_trip_alerts"] = prefs.NavigationTripAlerts
 		result["low_battery"] = prefs.LowBattery
+
 		result["car_ids"] = []int{}
 		// Keep an explicit empty list as [] (not JSON null) so the App can
 		// confirm that clearing every override reached Companion.
@@ -1113,6 +1145,9 @@ func (r *pushSubscriberRegistry) postJSON(sub pushSubscriber, payload []byte) (i
 			return 0, 0, nil, err
 		}
 	}
+	if metadata.Type == "vehicle_charge_notice" && !current.ChargeNotices.eligible(payload, time.Now()) {
+		return 0, 0, nil, errPushNoLongerEligible
+	}
 	sub = current
 	r.rememberLiveActivitySession(sub, metadata)
 	// Recording a durable cleanup binding can involve disk I/O. Recheck after
@@ -1125,6 +1160,9 @@ func (r *pushSubscriberRegistry) postJSON(sub pushSubscriber, payload []byte) (i
 		if err := lowBatteryPush.payloadEligibility(payload); err != nil {
 			return 0, 0, nil, err
 		}
+	}
+	if metadata.Type == "vehicle_charge_notice" && !current.ChargeNotices.eligible(payload, time.Now()) {
+		return 0, 0, nil, errPushNoLongerEligible
 	}
 	sub = current
 	signature := hmac.New(sha256.New, relaySecretBytes(sub.RelaySecret))
@@ -1314,6 +1352,16 @@ func (r *pushSubscriberRegistry) enqueue(
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// A request can fail after a device was removed, paused or rebound.
+	// Never recreate its queue from that late failure.
+	activeIndex := r.indexLocked(sub.InstallationID)
+	if activeIndex < 0 {
+		return errPushNoLongerEligible
+	}
+	currentSub := r.store.Subscribers[activeIndex]
+	if currentSub.Status != pushStatusActive || currentSub.SourceID != sub.SourceID || currentSub.RelaySecret != sub.RelaySecret {
+		return errPushNoLongerEligible
+	}
 	for index := range r.store.Outbox {
 		if r.store.Outbox[index].ID == id {
 			r.store.Outbox[index].Payload = append(json.RawMessage(nil), payload...)
@@ -1558,6 +1606,9 @@ func retryableRelayStatus(status int) bool {
 }
 
 func pushEventTTL(eventType string) time.Duration {
+	if eventType == "vehicle_charge_notice" {
+		return 2 * time.Minute
+	}
 	switch eventType {
 	case "charging_updated", "navigation_updated":
 		return 10 * time.Minute

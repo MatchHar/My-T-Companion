@@ -60,6 +60,10 @@ and updater backup for rollback; reverting Companion does not remove TeslaMate
 history. Release publication, live endpoint acceptance and signed-catalog
 promotion are separate gates, not implied by local tests.
 
+## 1.10.72 Charging alerts and device pairing
+
+Set charging alerts independently for home, Superchargers and other stations. Estimates require fresh samples. Selected home coordinates and geofence names stay on the Companion and are excluded from relay messages. Removing a phone clears its queue and requires explicit re-enrollment. Requires a compatible app and relay. No vehicle commands or database migration.
+
 ## Parking temperature history in 1.10.71
 
 The optional, owner-authenticated read-only endpoint reads the TeslaMate

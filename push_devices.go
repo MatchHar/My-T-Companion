@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -59,7 +60,7 @@ func (r *pushSubscriberRegistry) devices(actorID string) map[string]any {
 			name = "iPhone · " + sub.InstallationID[max(0, len(sub.InstallationID)-4):]
 		}
 		features := []string{}
-		for _, feature := range []string{"software_update", "lock_secure", "charging_live_activity", "navigation_live_activity", "navigation_trip_alerts", "low_battery"} {
+		for _, feature := range []string{"software_update", "lock_secure", "charging_live_activity", "navigation_live_activity", "navigation_trip_alerts", "low_battery", "charge_notices"} {
 			if subscriberWantsAnyFeature(sub, feature) {
 				features = append(features, feature)
 			}
@@ -105,6 +106,14 @@ func (r *pushSubscriberRegistry) removeDevice(target, revision string) error {
 	}
 	r.store.Subscribers = append(r.store.Subscribers[:idx], r.store.Subscribers[idx+1:]...)
 	r.removeOutboxForLocked(target)
+	// Only an explicit opt-in after this particular removal may restore it.
+	// No APNs token, name, preferences or relay credentials are retained.
+	if r.store.Removed == nil {
+		r.store.Removed = map[string]string{}
+	}
+	var generation [16]byte
+	rand.Read(generation[:])
+	r.store.Removed[target] = hex.EncodeToString(generation[:])
 	if err = r.saveLocked(); err != nil {
 		r.store = backup
 		return err
