@@ -186,6 +186,7 @@ func main() {
 	registerETAShare(mux)
 	mux.HandleFunc("/api/ping", handlePing)
 	mux.HandleFunc("/api/healthz", handleHealth)
+	mux.HandleFunc("/api/v1/home-locations", handleHomeLocations)
 	mux.HandleFunc("/api/v1/capabilities", handleCapabilities)
 	mux.HandleFunc("/api/v1/notifications/software-update/status", handleSoftwareNotificationStatus)
 	mux.HandleFunc("/api/v1/notifications/software-update/pair", handleSoftwareNotificationPair)
@@ -621,6 +622,7 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"lock_secure_push",
 			"low_battery_push",
 			"charge_notices_v1",
+			"home_locations_v1",
 			"battery_observation",
 			"push_subscribers",
 			"push_device_management",
