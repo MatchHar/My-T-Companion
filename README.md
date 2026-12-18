@@ -2,6 +2,19 @@
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
+Self-hosted Go service for My T. Read parking history, follow a drive and route optional notifications to paired phones.
+
+**[Install](#verified-release-install) · [Deployment & API](docs/guide.md) · [Compatibility](COMPATIBILITY.md) · [Privacy](DATA_LIFECYCLE.md) · [Contribute](CONTRIBUTING.md) · [Report privately](SECURITY.md)**
+
+<details>
+<summary>My T client examples · Keep personal data out of public support requests.</summary>
+
+<img alt="Parking detail" width="190" src="https://raw.githubusercontent.com/MatchHar/My-T-App/7b698fbea9d6630335d7dd02c808ba2f65e67fde/docs/images/en/08-parking-detail.png">
+<img alt="Drive replay" width="190" src="https://raw.githubusercontent.com/MatchHar/My-T-App/7b698fbea9d6630335d7dd02c808ba2f65e67fde/docs/images/en/06-drive-replay.png">
+<img alt="Navigation map" width="190" src="https://raw.githubusercontent.com/MatchHar/My-T-App/7b698fbea9d6630335d7dd02c808ba2f65e67fde/docs/images/en/09-navigation-map.png">
+
+</details>
+
 > [![Latest stable release](https://img.shields.io/github/v/release/MatchHar/My-T-Companion?display_name=tag&sort=semver)](https://github.com/MatchHar/My-T-Companion/releases/latest)
 >
 > The badge and [latest stable release](https://github.com/MatchHar/My-T-Companion/releases/latest)
@@ -473,6 +486,11 @@ manually. The installer stops with an actionable error instead of guessing.
 ## Endpoints
 
 - `GET /api/companion/v1/capabilities`
+- `GET /api/companion/v1/home-locations`
+- `GET /api/companion/v1/cars/{car_id}/parking-temperature-history`
+- `GET /api/companion/v1/cars/{car_id}/tire-pressure-history`
+- `GET /api/companion/v1/cars/{car_id}/road-coverage`
+- `GET /api/companion/v1/cars/{car_id}/road-parking`
 - `GET /api/companion/v1/cars/{car_id}/states?startDate=...&endDate=...`
 - `GET /api/companion/v1/cars/{car_id}/parking-events?startDate=...&endDate=...`
 - `GET /api/companion/v1/cars/{car_id}/companion-status`

@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
-documents=(COMPATIBILITY SECURITY SUPPORT DATA_LIFECYCLE)
+documents=(COMPATIBILITY SECURITY SUPPORT DATA_LIFECYCLE docs/guide)
 for base in "${documents[@]}"; do
   for file in "$base.md" "$base.zh-Hans.md" "$base.zh-Hant.md"; do
     [[ -s "$file" ]] || { echo "Missing localized document: $file" >&2; exit 1; }

@@ -2,6 +2,19 @@
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
+自行部署的 Go 服务，让 My T 查询停车记录、跟踪行程，并向已配对的手机发送可选通知。
+
+**[安装](#校验后安装固定版本) · [部署与 API](docs/guide.zh-Hans.md) · [兼容性](COMPATIBILITY.zh-Hans.md) · [数据保留](DATA_LIFECYCLE.zh-Hans.md) · [参与开发](CONTRIBUTING.md) · [私密报告](SECURITY.zh-Hans.md)**
+
+<details>
+<summary>My T 客户端示例 · 请勿在公开问题中上传个人数据。</summary>
+
+<img alt="停车详情" width="190" src="https://raw.githubusercontent.com/MatchHar/My-T-App/7b698fbea9d6630335d7dd02c808ba2f65e67fde/docs/images/zh-Hans/08-parking-detail.png">
+<img alt="行程回放" width="190" src="https://raw.githubusercontent.com/MatchHar/My-T-App/7b698fbea9d6630335d7dd02c808ba2f65e67fde/docs/images/zh-Hans/06-drive-replay.png">
+<img alt="导航地图" width="190" src="https://raw.githubusercontent.com/MatchHar/My-T-App/7b698fbea9d6630335d7dd02c808ba2f65e67fde/docs/images/zh-Hans/09-navigation-map.png">
+
+</details>
+
 > [![最新稳定版](https://img.shields.io/github/v/release/MatchHar/My-T-Companion?display_name=tag&sort=semver)](https://github.com/MatchHar/My-T-Companion/releases/latest)
 >
 > 上方徽章和[最新稳定版](https://github.com/MatchHar/My-T-Companion/releases/latest)链接会自动更新。车辆软件原生推送、充电锁屏实时活动与导航实时活动均为可选功能，在兼容的 My T 版本
@@ -365,6 +378,11 @@ Nginx、Traefik 或无法识别的容器代理时，必须加入并验证仓库�
 ## API 接口
 
 - `GET /api/companion/v1/capabilities`
+- `GET /api/companion/v1/home-locations`
+- `GET /api/companion/v1/cars/{car_id}/parking-temperature-history`
+- `GET /api/companion/v1/cars/{car_id}/tire-pressure-history`
+- `GET /api/companion/v1/cars/{car_id}/road-coverage`
+- `GET /api/companion/v1/cars/{car_id}/road-parking`
 - `GET /api/companion/v1/cars/{car_id}/states?startDate=...&endDate=...`
 - `GET /api/companion/v1/cars/{car_id}/parking-events?startDate=...&endDate=...`
 - `GET /api/companion/v1/cars/{car_id}/companion-status`
