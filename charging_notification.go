@@ -27,9 +27,10 @@ const (
 	fastChargingPowerThresholdKW      = 50.0
 )
 
-var chargingMQTTFields = []string{"display_name", "state", "charging_state", "battery_level", "charge_limit_soc", "rated_battery_range_km", "charger_power", "time_to_full_charge", "healthy"}
+var chargingMQTTFields = []string{"geofence", "latitude", "longitude", "scheduled_charging_start_time", "plugged_in", "display_name", "state", "charging_state", "battery_level", "charge_limit_soc", "rated_battery_range_km", "charger_power", "time_to_full_charge", "healthy"}
 
 type chargingLiveActivityEvent struct {
+	AlertManaged         bool     `json:"alert_managed,omitempty"`
 	EventID              string   `json:"event_id"`
 	InstallationID       string   `json:"installation_id"`
 	SourceID             string   `json:"source_id,omitempty"`
@@ -86,6 +87,7 @@ type chargingNotificationStore struct {
 }
 
 type chargingNotificationMonitor struct {
+	alerts               chargeAlertEngine
 	mu                   sync.Mutex
 	deliveryGate         chan struct{}
 	store                chargingNotificationStore
@@ -180,6 +182,7 @@ func (m *chargingNotificationMonitor) start() {
 			pushRegistry.addDeliveryResolver(m.reconcileChargingDeliveryResolution)
 		}
 		go m.deliveryWorker()
+		go m.alerts.run()
 	}
 	options := mqtt.NewClientOptions().
 		AddBroker(m.mqttBroker).
@@ -312,6 +315,7 @@ func (m *chargingNotificationMonitor) refreshFleetSubscription() {
 }
 
 func (m *chargingNotificationMonitor) reconcileFleet(cars map[int]bool) {
+	m.alerts.reset(cars)
 	m.mu.Lock()
 	var cleanup []chargingLiveActivityEvent
 	for id := range m.databaseObservations {
@@ -414,7 +418,10 @@ func (m *chargingNotificationMonitor) handleMQTTMessage(_ mqtt.Client, message m
 	if !ok || message.Duplicate() {
 		return
 	}
-	m.observeMessage(carID, field, string(message.Payload()), time.Now().UTC(), message.Retained(), true)
+	now := time.Now().UTC()
+	value := string(message.Payload())
+	m.alerts.observe(carID, field, value, now, message.Retained())
+	m.observeMessage(carID, field, value, now, message.Retained(), true)
 }
 
 func (m *chargingNotificationMonitor) observe(carID int, field, value string, observedAt time.Time) {
@@ -428,6 +435,7 @@ func (m *chargingNotificationMonitor) resetMQTTBaseline() {
 }
 
 func (m *chargingNotificationMonitor) resetMQTTBaselineLocked() {
+	m.alerts.reset(nil)
 	m.mqttManaged = true
 	m.mqttBaselines = map[int]chargingMQTTBaseline{}
 	for id, timer := range m.pending {
@@ -962,6 +970,7 @@ func (m *chargingNotificationMonitor) deliverOutcome(event chargingLiveActivityE
 	accepted, queued := false, false
 	for _, sub := range subs {
 		copy := event
+		copy.AlertManaged = sub.ChargeNotices.applies(event.CarID)
 		copy.InstallationID = sub.InstallationID
 		copy.SourceID = sub.SourceID
 		copy.SessionID = scopedLiveActivitySessionID(event.SessionID, sub.SourceID, "charge")

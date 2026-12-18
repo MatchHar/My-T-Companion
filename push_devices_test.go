@@ -210,3 +210,115 @@ func TestPairRouteRejectsCrossPhoneBodyAndUpdatesPausedDeviceAlias(t *testing.T)
 		t.Fatal("paused rename changed unrelated device or lost alias")
 	}
 }
+
+func TestRemovedDeviceCannotSilentlyRejoinAfterRestart(t *testing.T) {
+	r, requests := deviceIsolationRegistry(t)
+	a, b, c := requests[0], requests[1], requests[2]
+	if err := r.removeDevice(b.InstallationID, pushDeviceRevision(r.store.Subscribers[1])); err != nil {
+		t.Fatal(err)
+	}
+	r = newPushSubscriberRegistry()
+	result, err := r.upsert(b)
+	if err == nil || result["error"] != "device_removed" {
+		t.Fatal("heartbeat restored removed phone")
+	}
+	for _, q := range []pushPairRequest{a, c} {
+		if _, err := r.upsert(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.Rejoin = result["revision"].(string)
+	if _, err := r.upsert(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.removeDevice(b.InstallationID, pushDeviceRevision(r.store.Subscribers[2])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.upsert(b); err == nil {
+		t.Fatal("stale manual rejoin restored removed phone")
+	}
+}
+func TestIndependentChargeNoticePairing(t *testing.T) {
+	r, requests := deviceIsolationRegistry(t)
+	a, b := requests[0], requests[1]
+	off := false
+	a.ChargingLiveActivity = &off
+	a.ChargeNotices = &chargeNoticePreferences{Enabled: true, Unknown: "other", Zone: "UTC", Excluded: []int{2}, Home: chargeNoticeRules{Complete: true}}
+	if _, err := r.upsert(a); err != nil {
+		t.Fatal(err)
+	}
+	r = newPushSubscriberRegistry()
+	subs := r.matching(1, func(s pushSubscriber) bool { return subscriberWantsPushFeature(s, 1, "charge_notices") })
+	if len(subs) != 1 || subs[0].InstallationID != a.InstallationID || subs[0].wantsChargingLiveActivity(1) || subs[0].ChargeNotices.applies(2) {
+		t.Fatal("wrong recipient")
+	}
+	if !subs[0].ChargeNotices.eligible([]byte(`{"car_id":1,"notice":"complete","place":"home"}`), time.Now()) || subs[0].ChargeNotices.eligible([]byte(`{"car_id":1,"notice":"start","place":"home"}`), time.Now()) {
+		t.Fatal("rules not applied")
+	}
+	if _, err := r.pause(b.InstallationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.upsert(requests[0]); err != nil {
+		t.Fatal(err)
+	}
+	if !r.store.Subscribers[0].ChargeNotices.applies(1) {
+		t.Fatal("legacy request cleared alert settings")
+	}
+}
+
+func TestChargeSlowPhoneDoesNotBlockOtherPhoneOrResurrectRemovedQueue(t *testing.T) {
+	reg, reqs := deviceIsolationRegistry(t)
+	for _, q := range reqs[:2] {
+		q.ChargeNotices = &chargeNoticePreferences{Enabled: true, Zone: "UTC", Unknown: "other", Other: chargeNoticeRules{Start: true}}
+		if _, err := reg.upsert(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if reg.snapshot(reqs[0].InstallationID)["charge_notices"] != nil {
+		t.Fatal("status GET disclosed charge locations")
+	}
+	batches := map[string]*chargeBatch{}
+	for _, s := range reg.matching(1, func(sub pushSubscriber) bool { return sub.ChargeNotices.applies(1) }) {
+		data, _ := json.Marshal(map[string]any{"event_id": targetScopedPushEventID("start", s.InstallationID, s.SourceID, "vehicle_charge_notice"), "installation_id": s.InstallationID, "source_id": s.SourceID, "car_id": 1, "type": "vehicle_charge_notice", "place": "other", "notice": "start", "observed_at": time.Now().UTC().Format(time.RFC3339)})
+		batches[s.InstallationID] = &chargeBatch{sub: s, messages: [][]byte{data, data}}
+	}
+	entered := make(chan struct{}, 4)
+	fast := make(chan struct{}, 4)
+	release := make(chan struct{})
+	reg.http = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Header.Get("X-My-T-Installation") == reqs[0].InstallationID {
+			entered <- struct{}{}
+			<-release
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody, Header: make(http.Header)}, nil
+		} else {
+			fast <- struct{}{}
+		}
+		return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody, Header: make(http.Header)}, nil
+	})}
+	done := make(chan struct{})
+	go func() { dispatchChargeBatches(reg, batches); close(done) }()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("slow phone never started")
+	}
+	select {
+	case <-fast:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("other phone blocked")
+	}
+	if err := reg.removeDevice(reqs[0].InstallationID, pushDeviceRevision(batches[reqs[0].InstallationID].sub)); err != nil {
+		close(release)
+		t.Fatal(err)
+	}
+	close(release)
+	<-done
+	if len(reg.store.Outbox) != 0 {
+		t.Fatal("failed in-flight request recreated deleted queue")
+	}
+	if len(entered) != 0 || len(fast) != 1 {
+		t.Fatal("removed phone received a second request or active phone missed one")
+	}
+}
