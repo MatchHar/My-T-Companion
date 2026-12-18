@@ -128,6 +128,7 @@ INSERT INTO positions(id,car_id,drive_id,date,latitude,longitude) VALUES(1,1,1,'
 		t.Fatalf("range boundary or car isolation: %+v", d)
 	}
 	// Handler's database global is rebound only during this serial local fixture.
+	fixtureExec(t, db, "SET default_transaction_read_only=on")
 	restore := setParkingFixtureDatabase(db)
 	defer restore()
 	get := func(path string) *httptest.ResponseRecorder {

@@ -76,13 +76,14 @@ type roadParkingRow struct {
 // Window over all drives before range filtering preserves the immediately
 // following departure even outside the requested period. Joins are car-bound.
 const roadParkingSQL = `WITH ordered AS (
- SELECT d.*, lead(id) OVER w AS next_id, lead(start_date) OVER w AS next_start,
+ SELECT d.id,d.start_date,d.end_date,d.end_position_id,d.end_address_id,
+ to_jsonb(d)->>'end_geofence_id' AS geofence_key, lead(id) OVER w AS next_id, lead(start_date) OVER w AS next_start,
  lead(start_position_id) OVER w AS next_position
  FROM drives d WHERE d.car_id=$1 WINDOW w AS (ORDER BY d.start_date,d.id)
 )
 SELECT d.id,d.next_id,d.end_date,d.next_start,p.latitude::float8,p.longitude::float8,
  n.latitude::float8,n.longitude::float8,coalesce(d.end_address_id,0),
- coalesce(to_jsonb(d)->>'end_geofence_id',''),
+ coalesce(d.geofence_key,''),
  coalesce(nullif(to_jsonb(a)->>'display_name',''),nullif(to_jsonb(a)->>'name',''),nullif(to_jsonb(a)->>'road',''),''),
  coalesce(a.country,''),coalesce(a.state,''),coalesce(a.city,'')
 FROM ordered d LEFT JOIN positions p ON p.id=d.end_position_id AND p.car_id=$1
@@ -314,6 +315,10 @@ func handleRoadParking(w http.ResponseWriter, r *http.Request, car string) {
 			writeJSON(w, 400, map[string]string{"error": "invalid_limit"})
 			return
 		}
+	}
+	if reason := roadStatus(r.Context(), db, true); reason != "ready" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "road_history_unavailable", "reason": reason})
+		return
 	}
 	data, err := fetchRoadParking(r.Context(), db, q)
 	if err != nil {

@@ -652,10 +652,7 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	}
 	addTireHistoryCapability(r.Context(), payload)
 	addParkingTemperatureCapability(r.Context(), payload)
-	addRoadCoverageCapability(payload)
-	if db != nil {
-		payload["capabilities"] = append(payload["capabilities"].([]string), roadParkingCapability)
-	}
+	addRoadCapabilities(r.Context(), payload)
 	addSQLFeatureCapabilities(r.Context(), payload)
 	payload["mqtt_source"] = mqttFleetDiagnostics()
 	// Prefer a live read on the private TeslaMate network. Static install

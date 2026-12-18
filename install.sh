@@ -281,6 +281,8 @@ database_pass="$(
 database_user="$(
   resolve_secret DATABASE_USER "POSTGRES_USER TM_DB_USER" || printf 'teslamate'
 )"
+road_history="${MYT_ROAD_HISTORY-$(read_env_value MYT_ROAD_HISTORY "$ENV_FILE" || printf readonly)}"
+[[ "$road_history" == readonly ]] || road_history=off
 database_name="$(
   resolve_secret DATABASE_NAME "POSTGRES_DB TM_DB_NAME" || printf 'teslamate'
 )"
@@ -663,6 +665,7 @@ fi
 umask 077
 {
   printf 'DATABASE_PASS=%s\n' "$database_pass"
+  printf 'MYT_ROAD_HISTORY=%s\n' "$road_history"
   printf 'DATABASE_USER=%s\n' "$database_user"
   printf 'DATABASE_NAME=%s\n' "$database_name"
   printf 'DATABASE_HOST=%s\n' "$database_host"
@@ -727,6 +730,7 @@ YAML
       DATABASE_PASS: \${DATABASE_PASS}
       DATABASE_NAME: "$(yaml_escape "$database_name")"
       DATABASE_HOST: "$(yaml_escape "$database_host")"
+      MYT_ROAD_HISTORY: "\${MYT_ROAD_HISTORY-readonly}"
       PGOPTIONS: -c default_transaction_read_only=on
       API_TOKEN: \${MY_T_API_TOKEN}
       AUTH_PROBE_URL: \${AUTH_PROBE_URL:-}

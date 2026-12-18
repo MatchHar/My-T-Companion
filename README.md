@@ -1,5 +1,9 @@
 # My T Companion
 
+> This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
+
+[1.10.74 · Road history readiness](RELEASE_NOTES_1.10.74.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
+
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
 Self-hosted Go service for My T. Read parking history, follow a drive and route optional notifications to paired phones.
