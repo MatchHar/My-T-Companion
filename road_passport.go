@@ -169,7 +169,7 @@ func buildRoadPassport(points []roadPassportEndpoint, longest *float64, complete
 
 const roadPassportEndpointsSQL = `SELECT d.id, d.distance::float8, e.at, coalesce(a.country,''), coalesce(a.state,''), coalesce(a.city,''), a.id, p.latitude::float8, p.longitude::float8
 FROM drives d CROSS JOIN LATERAL (VALUES (d.start_address_id,d.start_position_id,d.start_date),(d.end_address_id,d.end_position_id,coalesce(d.end_date,d.start_date))) e(address_id,position_id,at)
-JOIN addresses a ON a.id=e.address_id LEFT JOIN positions p ON p.id=e.position_id
+JOIN addresses a ON a.id=e.address_id LEFT JOIN positions p ON p.id=e.position_id AND p.car_id=d.car_id
 WHERE d.car_id=$1` + roadCoverageRangeSQL + ` ORDER BY d.id DESC,e.at DESC,a.id LIMIT 50001`
 
 func fetchRoadPassport(ctx context.Context, database *sql.DB, q roadCoverageRequest) *roadPassportData {

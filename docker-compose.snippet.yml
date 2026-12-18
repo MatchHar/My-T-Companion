@@ -21,6 +21,7 @@
       - DATABASE_NAME=teslamate
       - DATABASE_HOST=database
       - TESLAMATE_WEB_URL=http://teslamate:4000
+      - MYT_ROAD_HISTORY=${MYT_ROAD_HISTORY-readonly}
       - PGOPTIONS=-c default_transaction_read_only=on
       - API_TOKEN=${MY_T_API_TOKEN}
       - AUTH_PROBE_URL=${AUTH_PROBE_URL:-}

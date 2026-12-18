@@ -9,6 +9,18 @@ import (
 	"time"
 )
 
+func TestRoadHistoryExplicitConfiguration(t *testing.T) {
+	for _, v := range []string{"off", "", "true", "write", "readonly"} {
+		t.Setenv("MYT_ROAD_HISTORY", v)
+		if roadHistoryEnabled() != (v == "readonly") {
+			t.Fatal("unexpected policy", v)
+		}
+		if roadStatus(context.Background(), nil, false) == "ready" {
+			t.Fatal("nil database")
+		}
+	}
+}
+
 func TestBuildRoadCoverageCountsDistinctDrivesPerCell(t *testing.T) {
 	var pts []roadCoveragePoint
 	for drive := int64(1); drive <= 3; drive++ {
@@ -189,6 +201,26 @@ func TestRoadCoverageStreamingRawChunkIsBounded(t *testing.T) {
 
 // Executes the actual production SQL and row scanner against a disposable,
 // explicitly enabled loopback PostgreSQL fixture. No production DATABASE_* vars.
+func TestReadOnlyMapPreflight(t *testing.T) {
+	t.Setenv("MYT_ROAD_HISTORY", "readonly")
+	database := openFriendPostgresFixture(t)
+	fixtureExec(t, database, `ALTER TABLE drives ADD COLUMN distance numeric, ADD COLUMN start_address_id integer, ADD COLUMN end_address_id integer, ADD COLUMN start_position_id bigint, ADD COLUMN end_position_id bigint;
+CREATE TEMP TABLE addresses(id integer PRIMARY KEY,city text,state text,country text);`)
+	if probeRoadSource(context.Background(), database, false) != "read_only_required" {
+		t.Fatal("writable session")
+	}
+	fixtureExec(t, database, "SET default_transaction_read_only=on")
+	if probeRoadSource(context.Background(), database, false) != "ready" || probeRoadSource(context.Background(), database, true) != "ready" {
+		t.Fatal("compatible read-only schema")
+	}
+	fixtureExec(t, database, "SET default_transaction_read_only=off")
+	fixtureExec(t, database, "ALTER TABLE drives DROP COLUMN distance")
+	fixtureExec(t, database, "SET default_transaction_read_only=on")
+	if probeRoadSource(context.Background(), database, false) != "schema_mismatch" || probeRoadSource(context.Background(), database, true) != "ready" {
+		t.Fatal("missing distance")
+	}
+}
+
 func TestRoadCoverageLocalPostgresRangeNullGPSAndPrivacy(t *testing.T) {
 	database := openFriendPostgresFixture(t)
 	fixtureExec(t, database, `ALTER TABLE drives ADD COLUMN distance numeric, ADD COLUMN start_address_id integer, ADD COLUMN end_address_id integer, ADD COLUMN start_position_id bigint, ADD COLUMN end_position_id bigint;

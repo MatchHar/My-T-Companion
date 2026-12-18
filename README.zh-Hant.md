@@ -1,5 +1,9 @@
 # My T Companion
 
+> This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
+
+[1.10.74 · 足跡與停車資料檢查](RELEASE_NOTES_1.10.74.zh-Hant.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
+
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
 自行架設的 Go 服務，讓 My T 查閱停車紀錄、追蹤行程，並向已配對的手機傳送選用通知。

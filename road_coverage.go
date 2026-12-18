@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
@@ -467,7 +468,7 @@ func fetchRoadCoverage(ctx context.Context, database *sql.DB, q roadCoverageRequ
 	}
 	// Frequent drive endpoints (home/work) at ~100 m precision so share images
 	// can blur them. Only endpoints used repeatedly are reported.
-	anchorRows, err := database.QueryContext(ctx, `SELECT round(p.latitude::numeric, 3)::float8, round(p.longitude::numeric, 3)::float8, count(*) FROM drives d JOIN positions p ON p.id IN (d.start_position_id, d.end_position_id) WHERE d.car_id = $1`+roadCoverageRangeSQL+` GROUP BY 1, 2 HAVING count(*) >= `+strconv.Itoa(roadCoverageAnchorMin)+` ORDER BY 3 DESC LIMIT 4`, args...)
+	anchorRows, err := database.QueryContext(ctx, `SELECT round(p.latitude::numeric, 3)::float8, round(p.longitude::numeric, 3)::float8, count(*) FROM drives d JOIN positions p ON p.id IN (d.start_position_id, d.end_position_id) AND p.car_id = d.car_id WHERE d.car_id = $1`+roadCoverageRangeSQL+` GROUP BY 1, 2 HAVING count(*) >= `+strconv.Itoa(roadCoverageAnchorMin)+` ORDER BY 3 DESC LIMIT 4`, args...)
 	if err == nil {
 		scanned := true
 		for anchorRows.Next() {
@@ -484,14 +485,11 @@ func fetchRoadCoverage(ctx context.Context, database *sql.DB, q roadCoverageRequ
 	return data, nil
 }
 
-func addRoadCoverageCapability(payload map[string]any) {
-	if payload == nil || db == nil {
-		return
-	}
-	if capabilities, ok := payload["capabilities"].([]string); ok || payload["capabilities"] == nil {
-		payload["capabilities"] = append(capabilities, roadCoverageCapability)
-	}
-	payload["road_coverage"] = map[string]any{"supported": true, "cell_m": roadCoverageCellM, "trail_spacing_m": roadCoverageSpacingM, "modes": []string{"unknown"}}
+// This switch only covers the road endpoints. It does not certify licensing
+// or change the integration mode of unrelated historical APIs.
+func roadHistoryEnabled() bool {
+	raw, set := os.LookupEnv("MYT_ROAD_HISTORY")
+	return !set || raw == "readonly"
 }
 
 func handleRoadCoverage(w http.ResponseWriter, r *http.Request, car string) {
@@ -512,6 +510,10 @@ func handleRoadCoverage(w http.ResponseWriter, r *http.Request, car string) {
 	q, err := parseRoadCoverageRequest(car, values)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	if reason := roadStatus(r.Context(), db, false); reason != "ready" {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "road_history_unavailable", "reason": reason})
 		return
 	}
 	data, err := fetchRoadCoverage(r.Context(), db, q)
