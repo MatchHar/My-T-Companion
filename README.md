@@ -240,6 +240,7 @@ its own retention period; available history follows the TeslaMate database.
 
 | Companion version | Capability added |
 | --- | --- |
+| 1.10.73 | Home charging locations |
 | 1.10.72 | Charging alerts and device pairing |
 | 1.10.71 | Owner-authenticated parking temperature history from saved TeslaMate positions; no wake, sampling, schema migration, or inferred sleep values |
 | 1.10.48 | Defer trip-start banner until start_name is known (or ~8s) so alerts can show from→to |

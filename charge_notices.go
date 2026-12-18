@@ -25,6 +25,7 @@ type chargeNoticeRules struct {
 	Missed       bool `json:"missed"`
 }
 type chargePoint struct {
+	Radius    int     `json:"radius,omitempty"`
 	ID        string  `json:"id"`
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
@@ -54,7 +55,7 @@ func (p *chargeNoticePreferences) valid() bool {
 		return false
 	}
 	for _, v := range p.Places {
-		if math.Abs(v.Latitude) > 90 || math.Abs(v.Longitude) > 180 || len(v.ID) != 36 {
+		if (v.Radius != 0 && (v.Radius < 50 || v.Radius > 500)) || math.Abs(v.Latitude) > 90 || math.Abs(v.Longitude) > 180 || len(v.ID) != 36 {
 			return false
 		}
 	}
@@ -97,7 +98,11 @@ func (p *chargeNoticePreferences) location(s noticeSample) string {
 	}
 	if s.lat != nil && s.lon != nil {
 		for _, v := range p.Places {
-			if math.Hypot(*s.lat-v.Latitude, (*s.lon-v.Longitude)*math.Cos(v.Latitude*math.Pi/180))*111195 <= 100 {
+			radius := v.Radius
+			if radius == 0 {
+				radius = 100
+			}
+			if math.Hypot(*s.lat-v.Latitude, (*s.lon-v.Longitude)*math.Cos(v.Latitude*math.Pi/180))*111195 <= float64(radius) {
 				return "home"
 			}
 		}
