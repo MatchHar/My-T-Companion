@@ -41,10 +41,11 @@ type roadCoverageCell struct {
 }
 
 type roadCoverageTrail struct {
-	DriveID int64        `json:"drive_id"`
-	Mode    string       `json:"mode"` // reserved for autopilot/FSD; always "unknown" today
-	Points  [][2]float64 `json:"points"`
-	Heat    []int        `json:"heat"` // visits of the cell each point falls in
+	DirectionHeat []int        `json:"direction_heat,omitempty"`
+	DriveID       int64        `json:"drive_id"`
+	Mode          string       `json:"mode"` // reserved for autopilot/FSD; always "unknown" today
+	Points        [][2]float64 `json:"points"`
+	Heat          []int        `json:"heat"` // visits of the cell each point falls in
 }
 
 type roadCoverageCity struct {
@@ -105,6 +106,7 @@ func round5(v float64) float64 { return math.Round(v*1e5) / 1e5 }
 // Input is streamed in drive/time order. Only one bounded raw chunk is kept;
 // retained geometry has a strict global point budget. Gaps never become bridges.
 type roadCoverageBuilder struct {
+	directions                directionIndex
 	countOnly                 bool
 	cellM, spacingM           float64
 	maxPoints, totalPoints    int
@@ -157,6 +159,7 @@ func (b *roadCoverageBuilder) add(p roadCoveragePoint, at time.Time) {
 			b.lastAt = at
 			return
 		} else {
+			b.directions.add(b.last, p)
 			b.chunkLength += distance
 		}
 	}
@@ -218,6 +221,7 @@ func (b *roadCoverageBuilder) finish() ([]roadCoverageCell, []roadCoverageTrail,
 	b.finishSegment()
 	for i := range b.trails {
 		t := &b.trails[i]
+		b.directions.annotate(t)
 		t.Heat = make([]int, len(t.Points))
 		for j, p := range t.Points {
 			t.Heat[j] = b.visits[roadCellFor(p[0], p[1], b.cellM)]
