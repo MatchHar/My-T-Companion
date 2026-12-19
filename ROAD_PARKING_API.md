@@ -39,3 +39,13 @@ Local validation uses Go unit tests and an isolated PGlite/Postgres WASM wire
 fixture with synthetic data. This verifies SQL semantics and HTTP paging through
 lib/pq; it is not a production PostgreSQL query-plan/performance measurement.
 No live VM102 database was read or changed.
+
+Opt in with `short_stops=1` on both summary and detail requests.
+Only responses with data.short_stops=true include the new rule. Within
+a positive drive gap under five minutes, a recorded door opening in
+[arrival, departure) qualifies as evidence "door". The next start must be
+within 35 m if known. A closed gap of at least 60 s within 35 m without
+door evidence is "inferred". A close alone never qualifies. These are
+observations, not proof of gear, occupancy or exit. Events are subject to
+local MQTT monitor retention. Place summaries expose inferred arrival
+count, last_evidence and last_drive. Cursor scope includes the opt-in.

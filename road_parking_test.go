@@ -210,3 +210,67 @@ func TestRoadParkingUnclassifiedPlaceCannotBecomeAConfirmedEmptyCity(t *testing.
 		t.Fatal("missing administrative identity became complete or dropped valid map place")
 	}
 }
+
+func TestPassportShortStops(t *testing.T) {
+	at := time.Date(2026, 12, 18, 11, 28, 7, 0, time.UTC)
+	a := parkingTestRow(1, at, 0, 43, -79)
+	a.end.Time = at.Add(17 * time.Second)
+	b := parkingTestRow(2, at.Add(140*time.Second), 0, 43.00092, -79)
+	b.end.Time = b.at.Add(155 * time.Second)
+	events := []parkingObservedEvent{}
+	for _, dt := range []int{2, 221} {
+		for _, f := range []string{"driver_front_door_open", "doors_open"} {
+			events = append(events, parkingObservedEvent{CarID: 1, Field: f, Value: "true", ObservedAt: at.Add(time.Duration(dt) * time.Second).Format(time.RFC3339)})
+		}
+	}
+	q := roadCoverageRequest{CarID: 1, ShortStops: true}
+	d := buildParkingWithDoors([]roadParkingRow{b, a, a}, q, true, events)
+	if len(d.Places) != 2 || d.Places[0].Seconds != 155 || d.Places[1].Seconds != 17 || d.Places[0].LastEvidence != "door" || d.Places[1].Arrivals != 1 {
+		t.Fatal(d)
+	}
+	q.CarID = 2
+	for _, s := range []int{7, 10, 59, 60, 268, 299, 300} {
+		a.end.Time = at.Add(time.Duration(s) * time.Second)
+		d = buildParkingWithDoors([]roadParkingRow{a}, q, true, events)
+		if s < 60 && len(d.Places) != 0 || s >= 60 && len(d.Places) != 1 || s >= 60 && s < 300 && d.Places[0].Inferred != 1 || s == 300 && d.Places[0].Inferred != 0 {
+			t.Fatal(s, d)
+		}
+	}
+	a.nextLat.Float64 += 0.001
+	a.end.Time = at.Add(time.Minute)
+	q.CarID = 1
+	if len(buildParkingWithDoors([]roadParkingRow{a}, q, true, events).Places) != 0 {
+		t.Fatal("mismatched endpoint")
+	}
+}
+
+func TestPassportDoorBoundaryAndOpenStay(t *testing.T) {
+	now := time.Now().UTC()
+	start := now.Add(-31 * time.Second)
+	row := parkingTestRow(11, start, 0, 43, -79)
+	row.end.Time = start.Add(15 * time.Second)
+	q := roadCoverageRequest{CarID: 1, ShortStops: true}
+	event := parkingObservedEvent{CarID: 1, Field: "driver_front_door_open", Value: "true", ObservedAt: row.end.Time.Format(time.RFC3339Nano)}
+	payload := func() roadParkingData {
+		return buildParkingWithDoors([]roadParkingRow{row}, q, true, []parkingObservedEvent{event})
+	}
+	if len(payload().Places) != 0 {
+		t.Fatal("event belongs to next drive")
+	}
+	event.ObservedAt = start.Add(time.Second).Format(time.RFC3339Nano)
+	event.Value = "false"
+	if len(payload().Places) != 0 {
+		t.Fatal("door closing is not independent evidence")
+	}
+	event.Value = "true"
+	row.end.Valid = false
+	row.nextID.Valid = false
+	d := payload()
+	if len(d.Places) != 1 || d.Places[0].LastEnd != nil || d.Places[0].UnknownStays != 1 || d.Places[0].Seconds != 0 {
+		t.Fatal("in-progress stop was lost or duration invented")
+	}
+	q.ShortStops = false
+	if len(payload().Places) != 0 {
+		t.Fatal("legacy behavior changed")
+	}
+}
