@@ -321,6 +321,7 @@ func validRoadPoint(lat, lon float64) bool {
 }
 
 type roadCoverageRequest struct {
+	ShortStops               bool
 	PassportOnly             bool
 	IncludePassportPositions bool
 	CarID                    int
