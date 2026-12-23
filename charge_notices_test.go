@@ -53,6 +53,7 @@ func TestNoticeTimeline(t *testing.T) {
 	check(10, "")
 	read("charging_state", "Charging", 15)
 	read("charger_power", "7", 16)
+	s.charger = "other" // Identified public network, no need to wait for the operator.
 	read("time_to_full_charge", "5", 20)
 	check(30, "start")
 	check(31, "")
@@ -104,5 +105,56 @@ func TestNoticeScheduleAndLoss(t *testing.T) {
 	var second noticeHistory
 	if len(second.next(s, &p, n.Add(2*time.Minute))) > 0 {
 		t.Fatal("unplug")
+	}
+}
+
+func TestNoticeDelayedNetwork(t *testing.T) {
+	start := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	power := 100.0
+	both := chargeNoticeRules{Start: true, Plug: true}
+	base := noticeSample{start: start, plug: start, plugged: true, status: "charging", lastPower: start, power: &power, fresh: start}
+	for _, tc := range []struct {
+		name, kind, brand, fence, lateBrand, want string
+		other                                     bool
+		at                                        int
+	}{
+		{"unknown to Tesla, other disabled", "", "", "", "Tesla", "supercharger", false, 32},
+		{"unknown to Tesla, both enabled", "", "", "", "Tesla", "supercharger", true, 32},
+		{"generic DC to Tesla", "Combo", "", "", "Tesla", "supercharger", true, 32},
+		{"named public", "Combo", "Ionity", "", "", "other", true, 12},
+		{"confirmed home", "", "", "house", "", "home", true, 12},
+		{"confirmed supercharger", "Combo", "Tesla", "", "", "supercharger", false, 12},
+		{"generic fallback", "Combo", "", "", "", "other", true, 45},
+		{"unknown fallback", "", "", "", "", "other", true, 45},
+		{"fallback muted", "", "", "", "", "", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := chargeNoticePreferences{Enabled: true, Unknown: "other", Zone: "UTC", Supercharger: both, Home: both, Fences: []string{"house"}}
+			if tc.other {
+				p.Other = both
+			}
+			s := base
+			s.fence = tc.fence
+			var h noticeHistory
+			for _, sec := range []int{12, 32, 44, 45, 52, 65} {
+				now := start.Add(time.Duration(sec) * time.Second)
+				brand := tc.brand
+				if sec >= 32 && tc.lateBrand != "" {
+					brand = tc.lateBrand
+				}
+				row := chargingDatabaseSnapshot{ProcessID: 1, StartedAt: start, CheckedAt: now, LastSampleAt: &now, kind: tc.kind, brand: brand}
+				s.charger, s.provisionalPublic = noticeCharger(row, start, now)
+				got := h.next(s, &p, now)
+				if sec != tc.at {
+					if len(got) != 0 {
+						t.Fatalf("%ds unexpected events %+v", sec, got)
+					}
+					continue
+				}
+				if len(got) != 2 || got[0] != (noticeCandidate{"plug", tc.want, start}) || got[1] != (noticeCandidate{"start", tc.want, start}) {
+					t.Fatalf("%ds got %+v", sec, got)
+				}
+			}
+		})
 	}
 }

@@ -114,6 +114,7 @@ type chargingNotificationMonitor struct {
 	mqttManaged          bool
 	databaseManaged      bool
 	databaseObservations map[int]chargingDatabaseSnapshot
+	deferredCards        map[deferredCardKey]string
 	databaseError        string
 }
 
@@ -583,6 +584,11 @@ func (m *chargingNotificationMonitor) reconcileChargingActivityLocked(carID int,
 		state.SessionID = chargingSessionID(m.installationID, carID, observedAt)
 		state.Sequence = 0
 		state.StartDelivered = false
+		for key := range m.deferredCards {
+			if key.car == carID {
+				delete(m.deferredCards, key)
+			}
+		}
 		state.LastQueuedAt = ""
 		m.store.Cars[carID] = state
 		_ = m.saveLocked()
@@ -970,23 +976,17 @@ func (m *chargingNotificationMonitor) deliverOutcome(event chargingLiveActivityE
 	ok := 0
 	accepted, queued := false, false
 	for _, sub := range subs {
-		copy := event
-		if event.Type != "charging_ended" {
-			m.mu.Lock()
-			if sub.ChargeNotices != nil && sub.ChargeNotices.Cards != nil {
-				copy.CardVenue = sub.ChargeNotices.cardVenue(m.databaseObservations[event.CarID])
-			}
-			allowed := m.cardAllowedLocked(sub, event.CarID, time.Now().UTC())
-			m.mu.Unlock()
-			if !allowed {
-				continue
-			}
+		m.mu.Lock()
+		copy, allowed := m.cardEventLocked(sub, event, time.Now().UTC())
+		m.mu.Unlock()
+		if !allowed {
+			continue
 		}
 		copy.AlertManaged = sub.ChargeNotices.applies(event.CarID) || (sub.ChargeNotices != nil && sub.ChargeNotices.Cards != nil)
 		copy.InstallationID = sub.InstallationID
 		copy.SourceID = sub.SourceID
 		copy.SessionID = scopedLiveActivitySessionID(event.SessionID, sub.SourceID, "charge")
-		copy.EventID = targetScopedPushEventID(event.EventID, sub.InstallationID, sub.SourceID, event.Type)
+		copy.EventID = targetScopedPushEventID(event.EventID, sub.InstallationID, sub.SourceID, copy.Type)
 		payload, err := json.Marshal(copy)
 		if err != nil {
 			last = err
@@ -1003,6 +1003,11 @@ func (m *chargingNotificationMonitor) deliverOutcome(event chargingLiveActivityE
 			last = err
 			log.Printf("[warn] charging fan-out installation=%s: %v", sub.InstallationID[:8], err)
 			continue
+		}
+		if copy.Type == "charging_started" {
+			m.mu.Lock()
+			m.acknowledgeCardStartLocked(sub, chargingLiveActivityEvent{Type: copy.Type, CarID: event.CarID, SessionID: event.SessionID}, outcome)
+			m.mu.Unlock()
 		}
 		ok++
 		accepted = accepted || outcome == pushDeliveryAPNsAccepted

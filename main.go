@@ -593,6 +593,7 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 		},
 		"capabilities": appendETAShareCapability([]string{
 			"charging_settings_sync_v1",
+			"service_health_v1",
 			"parking_state_history",
 			"state_boundary_battery",
 			"state_boundary_rated_range",
@@ -820,6 +821,10 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 	carID, err := strconv.Atoi(carIDValue)
 	if err != nil || carID <= 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid car id"})
+		return
+	}
+	if r.URL.Query().Get("include") == "service_health" {
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"car_id": carID, "services": readServiceHealth(r.Context(), db, carID, chargingPush)}})
 		return
 	}
 	values := map[string]string{}
