@@ -274,20 +274,26 @@ func TestChargingObservationIsAdditiveOwnerStatusOnly(t *testing.T) {
 func TestChargingDatabaseLocalPostgresExactSessionAndDisabledCars(t *testing.T) {
 	database := openFriendPostgresFixture(t)
 	fixtureExec(t, database, `ALTER TABLE cars ADD COLUMN settings_id integer;
-CREATE TEMP TABLE car_settings(id integer PRIMARY KEY, enabled boolean);
+CREATE TEMP TABLE car_settings(id integer PRIMARY KEY, enabled boolean, usable_kwh_new numeric(5,2));
+CREATE TEMP TABLE geofences(id integer PRIMARY KEY, name text);
+ALTER TABLE charging_processes ADD COLUMN geofence_id integer REFERENCES geofences(id);
+INSERT INTO geofences VALUES(1,'Home');
 CREATE TEMP TABLE charges(id bigint PRIMARY KEY, charging_process_id integer REFERENCES charging_processes(id), date timestamp(6) without time zone NOT NULL, charger_power integer, battery_level integer, rated_battery_range_km numeric(6,2));
 CREATE INDEX ON charges(charging_process_id);
-INSERT INTO car_settings VALUES(1,true),(2,false);
+INSERT INTO car_settings VALUES(1,true,73.25),(2,false,75);
 INSERT INTO cars VALUES(1,1),(2,2),(3,NULL),(4,1);`)
 	at := time.Now().UTC().Add(-time.Second).Truncate(time.Microsecond)
 	start := at.Add(-43 * time.Minute)
 	last := at.Add(-29*time.Minute - 27*time.Second)
 	fixtureExec(t, database, `INSERT INTO charging_processes(id,car_id,start_date) VALUES(85,1,$1),(86,1,$2),(87,2,$1)`, start, at.Add(-time.Minute))
 	fixtureExec(t, database, `INSERT INTO charges VALUES(1,85,$1,5,49,250),(2,85,$2,0,50,255),(3,86,$3,10,50,255),(4,87,$3,5,50,255)`, last, at, at)
-	fixtureExec(t, database, `UPDATE charging_processes SET end_date=$1 WHERE id=85`, at)
+	fixtureExec(t, database, `UPDATE charging_processes SET end_date=$1,geofence_id=1 WHERE id=85`, at)
 	fixtureExec(t, database, `SET default_transaction_read_only=on`)
+	if v := readUsableNew(context.Background(), database, 1); v == nil || *v != 73.25 || readUsableNew(context.Background(), database, 2) != nil {
+		t.Fatal("new capacity or disabled vehicle mismatch")
+	}
 	out, err := readChargingDatabase(context.Background(), database, []int{1, 2, 3, 4}, []int{85, 0, 0, 0}, at.Add(time.Second))
-	if err != nil || len(out) != 2 || out[0].ProcessID != 85 || out[0].EndedAt == nil || !out[0].LastPositivePowerAt.Equal(last) || !out[0].PreviousSampleAt.Equal(last) || out[1].CarID != 4 || out[1].ProcessID != 0 {
+	if err != nil || len(out) != 2 || out[0].ProcessID != 85 || out[0].fence != "Home" || out[0].EndedAt == nil || !out[0].LastPositivePowerAt.Equal(last) || !out[0].PreviousSampleAt.Equal(last) || out[1].CarID != 4 || out[1].ProcessID != 0 {
 		t.Fatalf("real SQL exact process/disabled/null handling: %+v %v", out, err)
 	}
 	m := chargingDatabaseTestMonitor(t)
