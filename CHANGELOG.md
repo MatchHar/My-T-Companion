@@ -1,3 +1,7 @@
+# 1.10.77 — TeslaMate 4.6 and charging cards
+
+Authenticated car status accepts include=capacity_baseline to read usable_kwh_new for one enabled car (10–200 kWh). Missing or unsupported settings yield null. Older apps ignore this value. Charging cards respect per-device venue preferences on supporting clients. Legacy clients retain their switch. Tested installation progress across multiple MQTT updates. No schema, role or pairing changes.
+
 # 1.10.76 — Directional drive frequency
 
 Road coverage adds optional `direction_heat` counts aligned to polyline endpoints. Each trip is counted once per ~50 m grid cell and heading sector. Zero means insufficient evidence. These estimates do not identify lanes or elevation. Existing heat and database permissions are unchanged.

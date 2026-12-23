@@ -270,6 +270,7 @@ func handleSoftwareNotificationPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	before := pushRegistry.snapshot(req.InstallationID)
+	previousCards := pushRegistry.cardPreferencesForInstallation(req.InstallationID)
 	result, err := pushRegistry.upsert(req)
 	if err != nil {
 		status := http.StatusBadRequest
@@ -286,15 +287,12 @@ func handleSoftwareNotificationPair(w http.ResponseWriter, r *http.Request) {
 	applyRegistryToMonitors()
 	if chargingPush != nil {
 		chargingPush.replayActiveStartsMatching(req.InstallationID, func(carID int) bool {
-			return subscriberCarFeatureBecameActive(
-				before,
-				result,
-				carID,
-				"charging_live_activity",
-				func(preferences vehiclePushPreferences) bool {
-					return preferences.ChargingLiveActivity
-				},
-			)
+			enabled := func(p vehiclePushPreferences) bool { return p.ChargingLiveActivity }
+			if !subscriberCarFeatureActive(result, carID, "charging_live_activity", enabled) {
+				return false
+			}
+			return !subscriberCarFeatureActive(before, carID, "charging_live_activity", enabled) ||
+				chargingPush.venueBecameAllowedLocked(carID, previousCards, req.ChargeNotices)
 		})
 	}
 	if navigationPush != nil {
@@ -623,7 +621,9 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"low_battery_push",
 			"charge_notices_v1",
 			"home_locations_v1",
+			"charging_card_venues_v1",
 			"battery_observation",
+			"usable_kwh_new",
 			"push_subscribers",
 			"push_device_management",
 			"push_device_isolation",
@@ -862,6 +862,10 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 			batteryObservationStatus = "no_observation"
 		}
 	}
+	var usableNew *float64
+	if r.URL.Query().Get("include") == "capacity_baseline" {
+		usableNew = readUsableNew(r.Context(), db, carID)
+	}
 	var activitySample *activityObservation
 	if r.URL.Query().Get("include") == "activity_observation" {
 		activitySample = fetchActivityObservation(r.Context(), carID, time.Now().UTC())
@@ -877,6 +881,7 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 			"car_id":                      carID,
 			"activity_observation":        activitySample,
 			"battery_observation":         batteryObservation,
+			"usable_kwh_new":              usableNew,
 			"battery_observation_status":  batteryObservationStatus,
 			"presence_observation":        presence,
 			"charging_observation":        chargingObservation,

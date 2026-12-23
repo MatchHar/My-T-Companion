@@ -2,7 +2,7 @@
 
 > This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
 
-[1.10.76 · Directional drive frequency](RELEASE_NOTES_1.10.76.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
+[1.10.77 · TeslaMate 4.6 and charging cards](RELEASE_NOTES_1.10.77.md) · [1.10.76 · Directional drive frequency](RELEASE_NOTES_1.10.76.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 

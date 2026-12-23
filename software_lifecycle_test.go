@@ -102,3 +102,17 @@ func TestSoftwareLifecycleWireUsesSameReceiptClockAndDropsReconnectFreshness(t *
 		t.Fatal("persisted installation phase revived on reconnect")
 	}
 }
+
+func TestTeslaMate460InstallPolls(t *testing.T) {
+	s := carSoftwareState{Version: "2026.38.5.13", UpdateVersion: "2026.38.6.13", UpdateAvailable: true, UpdateAvailabilityStatus: "available"}
+	at := time.Now().UTC()
+	s.observeLifecycle("state", "updating", at, false)
+	for i, v := range []string{"10", "60", "80"} {
+		date := at.Add(time.Duration(i+1) * time.Minute)
+		s.observeLifecycle("install_perc", v, date, false)
+		e := s.Episodes[0]
+		if e.Phase != "installing" || *e.InstallPercent != []float64{10, 60, 80}[i] || !e.InstallReceivedAt.Equal(date) || !e.InstallStartedAt.Equal(at) || e.InstalledObservedAt != nil {
+			t.Fatal(e)
+		}
+	}
+}

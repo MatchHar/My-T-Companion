@@ -183,3 +183,7 @@ ASCII 时长分量（例如 `1h30m` 或 `1.5s`）。时长分量最多 14 位整
 安装程序保留 Companion .env 的 MYT_ROAD_HISTORY。未设置默认 readonly，off、空值或未知值关闭这两项。调整后重建服务。其他 SQL 功能不变。不改角色、数据表或配对。连接默认值不限制账号本身权限，也不授予上游许可。
 
 `GET /api/companion/v1/capabilities` → `road_history_status.coverage` / `parking` → `ready`, `disabled`, `read_only_required`, `permission_denied`, `schema_mismatch`, `timeout`, `unavailable`.
+
+## 1.10.77 — TeslaMate 4.6 与充电卡
+
+授权后以 include=capacity_baseline 查询单车新车可用容量（10–200 kWh）。未设置或不支持时返回空值。充电卡按设备的场所偏好分流，旧版沿用总开关。验证多笔 MQTT 安装进度。未更改数据表、权限或配对。

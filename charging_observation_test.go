@@ -198,7 +198,7 @@ func TestChargingDatabaseUnknownDoesNotAdvanceSampleClock(t *testing.T) {
 
 func TestChargingDatabaseReadBoundsTypedNullsAndClocks(t *testing.T) {
 	at := time.Now().UTC().Add(-time.Minute)
-	columns := []string{"car", "process", "start", "end", "sample", "power", "battery", "range", "previous", "positive"}
+	columns := []string{"car", "process", "start", "end", "sample", "power", "battery", "range", "previous", "positive", "fence", "lat", "lon", "kind", "brand", "fast"}
 	calls := 0
 	database := sqlTestDatabase(t, func(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 		calls++
@@ -206,7 +206,7 @@ func TestChargingDatabaseReadBoundsTypedNullsAndClocks(t *testing.T) {
 		if !ok || time.Until(deadline) > chargingDatabaseReadTimeout || query != chargingDatabaseQuery || len(args) != 2 || args[0].Value != "{1,2}" || args[1].Value != "{7,0}" {
 			t.Fatal("read lost bounded deadline/exact process/fleet arguments")
 		}
-		return &friendSourceTestRows{columns: columns, values: [][]driver.Value{{int64(1), int64(7), at, nil, at, []byte("5"), int64(49), []byte("250"), nil, at}, {int64(2), nil, nil, nil, nil, nil, nil, nil, nil, nil}}}, nil
+		return &friendSourceTestRows{columns: columns, values: [][]driver.Value{{int64(1), int64(7), at, nil, at, []byte("5"), int64(49), []byte("250"), nil, at, "", nil, nil, "", "", false}, {int64(2), nil, nil, nil, nil, nil, nil, nil, nil, nil, "", nil, nil, "", "", false}}}, nil
 	})
 	out, err := readChargingDatabase(context.Background(), database, []int{1, 2}, []int{7, 0}, at)
 	if err != nil || calls != 1 || len(out) != 2 || out[0].PowerKW == nil || *out[0].PowerKW != 5 || out[1].ProcessID != 0 || out[1].LastSampleAt != nil {
@@ -223,7 +223,7 @@ func TestChargingDatabaseReadBoundsTypedNullsAndClocks(t *testing.T) {
 	for _, scenario := range []string{"future_sample", "wrong_bound_process", "wrong_car", "query_failure"} {
 		t.Run(scenario, func(t *testing.T) {
 			database := sqlTestDatabase(t, func(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
-				row := []driver.Value{int64(1), int64(7), at, nil, at, int64(5), int64(49), []byte("250"), nil, at}
+				row := []driver.Value{int64(1), int64(7), at, nil, at, int64(5), int64(49), []byte("250"), nil, at, "", nil, nil, "", "", false}
 				switch scenario {
 				case "future_sample":
 					row[4] = time.Now().UTC().Add(time.Hour)
@@ -375,12 +375,12 @@ func TestChargingDatabaseLegacyUnboundActivityCannotBorrowNewProcessData(t *test
 
 func TestChargingDatabaseReadAcceptsSampleInsertedDuringAcquisition(t *testing.T) {
 	at := time.Now().UTC()
-	columns := []string{"car", "process", "start", "end", "sample", "power", "battery", "range", "previous", "positive"}
+	columns := []string{"car", "process", "start", "end", "sample", "power", "battery", "range", "previous", "positive", "fence", "lat", "lon", "kind", "brand", "fast"}
 	database := sqlTestDatabase(t, func(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
 		// Simulate a timestamped source sample committed after poll start,
 		// before its result is acquired, without sleeping or remote I/O.
 		sample := time.Now().UTC()
-		return &friendSourceTestRows{columns: columns, values: [][]driver.Value{{int64(1), int64(7), at.Add(-time.Minute), nil, sample, int64(5), int64(49), []byte("250"), nil, sample}}}, nil
+		return &friendSourceTestRows{columns: columns, values: [][]driver.Value{{int64(1), int64(7), at.Add(-time.Minute), nil, sample, int64(5), int64(49), []byte("250"), nil, sample, "", nil, nil, "", "", false}}}, nil
 	})
 	out, err := readChargingDatabase(context.Background(), database, []int{1}, []int{7}, at)
 	if err != nil || len(out) != 1 || out[0].LastSampleAt.After(out[0].CheckedAt) || !chargingSnapshotFresh(out[0], out[0].CheckedAt) {
