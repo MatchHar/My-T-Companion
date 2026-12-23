@@ -183,3 +183,7 @@ Companion 不遷移 TeslaMate 表／索引，發布版本也不會部署服務�
 安裝程式保留 Companion .env 的 MYT_ROAD_HISTORY。未設定預設 readonly，off、空值或未知值關閉這兩項。調整後重建服務。其他 SQL 功能不變。不改角色、資料表或配對。連線預設不限制帳號本身權限，也不授予上游許可。
 
 `GET /api/companion/v1/capabilities` → `road_history_status.coverage` / `parking` → `ready`, `disabled`, `read_only_required`, `permission_denied`, `schema_mismatch`, `timeout`, `unavailable`.
+
+## 1.10.77 — TeslaMate 4.6 與充電卡
+
+授權後以 include=capacity_baseline 查詢單車新車可用容量（10–200 kWh）。未設定或不支援時回傳空值。充電卡依裝置的場所偏好分流，舊版沿用總開關。驗證多筆 MQTT 安裝進度。未變更資料表、權限或配對。

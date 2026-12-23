@@ -91,3 +91,23 @@ func readBatteryDatabaseObservation(ctx context.Context, database *sql.DB, carID
 	observation.CheckedAt = checkedAt.UTC()
 	return &observation, nil
 }
+
+// Requested only when opening a health report. No inference from current SOC,
+// no writes, and no need to grant access to any unrelated settings columns.
+const usableNewQuery = `SELECT c.id, cs.usable_kwh_new
+ FROM cars c JOIN car_settings cs ON cs.id = c.settings_id
+ WHERE c.id = $1 AND cs.enabled IS TRUE AND current_setting('transaction_read_only') = 'on'`
+
+func readUsableNew(ctx context.Context, database *sql.DB, carID int) *float64 {
+	if carID <= 0 || database == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, batteryObservationReadTimeout)
+	defer cancel()
+	var id int
+	var value sql.NullFloat64
+	if err := database.QueryRowContext(ctx, usableNewQuery, carID).Scan(&id, &value); err != nil || id != carID || !value.Valid || !(value.Float64 >= 10 && value.Float64 <= 200) {
+		return nil
+	}
+	return &value.Float64
+}

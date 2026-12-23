@@ -153,3 +153,27 @@ func TestOrdinaryCompanionStatusDoesNotQueryBatteryHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestUsableNewIsScopedAndOptional(t *testing.T) {
+	for _, tc := range []struct {
+		id    int64
+		value driver.Value
+		want  bool
+	}{
+		{1, []byte("77.35"), true}, {2, 75.0, false}, {1, nil, false}, {1, 0.0, false}, {1, 201.0, false}, {1, "NaN", false}, {0, nil, false},
+	} {
+		database := sqlTestDatabase(t, func(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+			if _, bounded := ctx.Deadline(); !bounded || q != usableNewQuery || len(args) != 1 || args[0].Value != int64(1) {
+				t.Fatal("unbounded or unscoped")
+			}
+			if tc.id == 0 {
+				return nil, errors.New("column unavailable")
+			}
+			return &friendSourceTestRows{columns: []string{"id", "value"}, values: [][]driver.Value{{tc.id, tc.value}}}, nil
+		})
+		got := readUsableNew(context.Background(), database, 1)
+		if (got != nil) != tc.want || got != nil && *got != 77.35 {
+			t.Fatal(tc)
+		}
+	}
+}

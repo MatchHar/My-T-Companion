@@ -30,7 +30,14 @@ type chargePoint struct {
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
 }
+type chargeCardRules struct {
+	Supercharger bool `json:"supercharger"`
+	Home         bool `json:"home"`
+	Other        bool `json:"other"`
+}
+
 type chargeNoticePreferences struct {
+	Cards        *chargeCardRules  `json:"cards,omitempty"`
 	Enabled      bool              `json:"enabled"`
 	Home         chargeNoticeRules `json:"home"`
 	Supercharger chargeNoticeRules `json:"supercharger"`

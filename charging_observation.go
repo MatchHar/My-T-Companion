@@ -24,17 +24,20 @@ const (
 // bound activity reads its exact process, even if another charge has started.
 // All row sources recheck car membership and enabled status in the database.
 const chargingDatabaseQuery = `SELECT c.id, cp.id, cp.start_date, cp.end_date,
- sample.date, sample.charger_power, sample.battery_level, sample.rated_battery_range_km, previous.date, positive.date
+ sample.date, sample.charger_power, sample.battery_level, sample.rated_battery_range_km, previous.date, positive.date,
+ coalesce(g.name,''), pos.latitude, pos.longitude, coalesce(sample.kind,''), coalesce(sample.brand,''), coalesce(sample.fast,false)
  FROM unnest($1::integer[], $2::integer[]) AS wanted(car_id, process_id)
  JOIN cars c ON c.id = wanted.car_id
  JOIN car_settings cs ON cs.id = c.settings_id AND cs.enabled IS TRUE
  LEFT JOIN LATERAL (
-   SELECT id, start_date, end_date FROM charging_processes
+   SELECT id, start_date, end_date, geofence_id, position_id FROM charging_processes
    WHERE car_id = c.id AND (wanted.process_id = 0 OR id = wanted.process_id)
    ORDER BY start_date DESC, id DESC LIMIT 1
  ) cp ON TRUE
  LEFT JOIN LATERAL (
-   SELECT date, charger_power, battery_level, rated_battery_range_km FROM charges WHERE charging_process_id = cp.id
+   SELECT date, charger_power, battery_level, rated_battery_range_km,
+ to_jsonb(c)->>'fast_charger_type' AS kind, to_jsonb(c)->>'fast_charger_brand' AS brand,
+ (to_jsonb(c)->>'fast_charger_present')='true' AS fast FROM charges c WHERE charging_process_id = cp.id
    ORDER BY date DESC, id DESC LIMIT 1
  ) sample ON TRUE
  LEFT JOIN LATERAL (
@@ -45,9 +48,14 @@ const chargingDatabaseQuery = `SELECT c.id, cp.id, cp.start_date, cp.end_date,
    SELECT date FROM charges WHERE charging_process_id = cp.id AND charger_power > 0
    ORDER BY date DESC, id DESC LIMIT 1
  ) positive ON TRUE
+ LEFT JOIN geofences g ON g.id=cp.geofence_id
+ LEFT JOIN positions pos ON pos.id=cp.position_id
  ORDER BY c.id LIMIT 256`
 
 type chargingDatabaseSnapshot struct {
+	fence, kind, brand  string
+	lat, lon            *float64
+	fast                bool
 	CarID               int
 	ProcessID           int
 	StartedAt           time.Time
@@ -109,7 +117,7 @@ func readChargingDatabase(ctx context.Context, database *sql.DB, ids, processes 
 		var start, end, sample, previous, positive sql.NullTime
 		var power, ratedRange sql.NullFloat64
 		var battery sql.NullInt64
-		if err := rows.Scan(&s.CarID, &process, &start, &end, &sample, &power, &battery, &ratedRange, &previous, &positive); err != nil {
+		if err := rows.Scan(&s.CarID, &process, &start, &end, &sample, &power, &battery, &ratedRange, &previous, &positive, &s.fence, &s.lat, &s.lon, &s.kind, &s.brand, &s.fast); err != nil {
 			return nil, err
 		}
 		index := sort.SearchInts(ids, s.CarID)

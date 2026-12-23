@@ -30,6 +30,7 @@ const (
 var chargingMQTTFields = []string{"geofence", "latitude", "longitude", "scheduled_charging_start_time", "plugged_in", "display_name", "state", "charging_state", "battery_level", "charge_limit_soc", "rated_battery_range_km", "charger_power", "time_to_full_charge", "healthy"}
 
 type chargingLiveActivityEvent struct {
+	CardVenue            string   `json:"card_venue,omitempty"`
 	AlertManaged         bool     `json:"alert_managed,omitempty"`
 	EventID              string   `json:"event_id"`
 	InstallationID       string   `json:"installation_id"`
@@ -893,7 +894,7 @@ func (m *chargingNotificationMonitor) chargingPayloadCurrent(sub pushSubscriber,
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := m.store.Cars[metadata.CarID]
-	return (!m.databaseManaged || (state.SessionID != "" && scopedLiveActivitySessionID(state.SessionID, sub.SourceID, "charge") == metadata.SessionID)) &&
+	return m.cardAllowedLocked(sub, metadata.CarID, time.Now().UTC()) && (!m.databaseManaged || (state.SessionID != "" && scopedLiveActivitySessionID(state.SessionID, sub.SourceID, "charge") == metadata.SessionID)) &&
 		m.chargingEventCurrentLocked(metadata.CarID, state, metadata.ObservedAt)
 }
 
@@ -970,7 +971,18 @@ func (m *chargingNotificationMonitor) deliverOutcome(event chargingLiveActivityE
 	accepted, queued := false, false
 	for _, sub := range subs {
 		copy := event
-		copy.AlertManaged = sub.ChargeNotices.applies(event.CarID)
+		if event.Type != "charging_ended" {
+			m.mu.Lock()
+			if sub.ChargeNotices != nil && sub.ChargeNotices.Cards != nil {
+				copy.CardVenue = sub.ChargeNotices.cardVenue(m.databaseObservations[event.CarID])
+			}
+			allowed := m.cardAllowedLocked(sub, event.CarID, time.Now().UTC())
+			m.mu.Unlock()
+			if !allowed {
+				continue
+			}
+		}
+		copy.AlertManaged = sub.ChargeNotices.applies(event.CarID) || (sub.ChargeNotices != nil && sub.ChargeNotices.Cards != nil)
 		copy.InstallationID = sub.InstallationID
 		copy.SourceID = sub.SourceID
 		copy.SessionID = scopedLiveActivitySessionID(event.SessionID, sub.SourceID, "charge")
@@ -1000,7 +1012,7 @@ func (m *chargingNotificationMonitor) deliverOutcome(event chargingLiveActivityE
 		return pushDeliveryFailed, last
 	}
 	if ok == 0 {
-		return pushDeliveryFailed, fmt.Errorf("no charging live-activity subscribers")
+		return pushDeliveryExpired, nil
 	}
 	if accepted {
 		return pushDeliveryAPNsAccepted, nil

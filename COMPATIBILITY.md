@@ -227,3 +227,7 @@ Coverage and parking now check the PostgreSQL read-only session and required col
 The installer preserves MYT_ROAD_HISTORY in the Companion .env. Unset defaults to readonly. Set off to disable both routes. Blank or unknown values disable them. Recreate the service after changing settings. Other SQL features are unaffected. No role, schema or pairing changes. Session defaults do not restrict the database role or grant upstream permission.
 
 `GET /api/companion/v1/capabilities` → `road_history_status.coverage` / `parking` → `ready`, `disabled`, `read_only_required`, `permission_denied`, `schema_mismatch`, `timeout`, `unavailable`.
+
+## 1.10.77 — TeslaMate 4.6 and charging cards
+
+Authenticated car status accepts include=capacity_baseline to read usable_kwh_new for one enabled car (10–200 kWh). Missing or unsupported settings yield null. Older apps ignore this value. Charging cards respect per-device venue preferences on supporting clients. Legacy clients retain their switch. Tested installation progress across multiple MQTT updates. No schema, role or pairing changes.
