@@ -84,6 +84,7 @@ func (p *chargeNoticePreferences) applies(id int) bool {
 
 type noticeSample struct {
 	unhealthy, resumed bool
+	provisionalPublic  bool
 
 	name, fence, status, charger                                                 string
 	lat, lon, power                                                              *float64
@@ -157,6 +158,7 @@ func (s *noticeSample) read(k, v string, t time.Time, retained bool) {
 			s.scheduled = time.Time{}
 			s.clearETA()
 			s.charger = ""
+			s.provisionalPublic = false
 		}
 	case "charger_power":
 		s.power = parseBoundedFloat(v, 0, 500)
@@ -182,6 +184,7 @@ func (s *noticeSample) read(k, v string, t time.Time, retained bool) {
 					s.lost = time.Time{}
 					s.generation = 0
 					s.charger = ""
+					s.provisionalPublic = false
 					if t.Sub(s.etaAt) > 20*time.Second {
 						s.clearETA()
 					}
@@ -241,6 +244,8 @@ type noticeCandidate struct {
 	at          time.Time
 }
 
+const chargeNetworkGrace = 45 * time.Second
+
 func (h *noticeHistory) next(s noticeSample, p *chargeNoticePreferences, now time.Time) []noticeCandidate {
 	if s.unhealthy {
 		return nil
@@ -274,7 +279,11 @@ func (h *noticeHistory) next(s noticeSample, p *chargeNoticePreferences, now tim
 			out = append(out, noticeCandidate{kind, place, at})
 		}
 	}
-	if s.plugged && now.Sub(s.plug) >= 10*time.Second && now.Sub(s.plug) < time.Minute {
+	// MQTT often precedes the first branded database sample. Don't consume
+	// a one-shot event with the fallback rule while the network is pending.
+	// Bound each wait by its own timestamp so the plug window cannot expire.
+	pending := place == "other" && (s.charger == "" || s.provisionalPublic) && s.status == "charging" && !s.start.IsZero()
+	if s.plugged && now.Sub(s.plug) >= 10*time.Second && now.Sub(s.plug) < time.Minute && (!pending || now.Sub(s.plug) >= chargeNetworkGrace) {
 		emit("plug", rule.Plug, s.plug)
 	}
 	if now.Sub(s.fresh) > 2*time.Minute {
@@ -295,7 +304,7 @@ func (h *noticeHistory) next(s noticeSample, p *chargeNoticePreferences, now tim
 	if s.status != "charging" || s.start.IsZero() || s.lastPower.Before(s.start.Add(-20*time.Second)) || s.power == nil || *s.power <= 0 || now.Sub(s.start) < 10*time.Second {
 		return out
 	}
-	if !s.resumed && now.Sub(s.start) < 2*time.Minute {
+	if !s.resumed && now.Sub(s.start) < 2*time.Minute && (!pending || now.Sub(s.start) >= chargeNetworkGrace) {
 		emit("start", rule.Start, s.start)
 	}
 	if s.soc == nil || s.target == nil || *s.soc >= *s.target || !s.eta.After(now) || now.Sub(s.etaAt) > 3*time.Minute || s.samples < 2 {
@@ -368,24 +377,21 @@ func (a *chargeAlertEngine) run() {
 			if len(subs) == 0 {
 				continue
 			}
-			if s.charger == "" && s.status == "charging" && !s.start.IsZero() && now.Sub(s.start) < 4*time.Minute && db != nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				var kind string
-				err := db.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(to_jsonb(c)->>'fast_charger_type',''),to_jsonb(c)->>'fast_charger_brand','') FROM charging_processes cp JOIN charges c ON c.charging_process_id=cp.id WHERE cp.car_id=$1 AND cp.end_date IS NULL AND c.date >= $2 ORDER BY c.date DESC LIMIT 1`, id, s.start.Add(-time.Minute).UTC()).Scan(&kind)
-				cancel()
-				if err == nil && kind != "" && !strings.EqualFold(kind, "unknown") {
-					if strings.EqualFold(kind, "Tesla") || strings.EqualFold(kind, "TeslaSupercharger") {
-						s.charger = "supercharger"
-					} else {
-						s.charger = "other"
+			if s.charger != "supercharger" && s.status == "charging" && !s.start.IsZero() && now.Sub(s.start) < 4*time.Minute && db != nil {
+				// Read the latest process for the enabled car, never an older
+				// open row superseded by a completed charge.
+				rows, err := readChargingDatabase(context.Background(), db, []int{id}, []int{0}, now)
+				if err == nil && len(rows) == 1 && rows[0].CarID == id {
+					if class, provisional := noticeCharger(rows[0], s.start, time.Now().UTC()); class != "" {
+						a.mu.Lock()
+						current := a.cars[id]
+						if current.start == s.start && current.status == s.status && current.charger != "supercharger" {
+							current.charger = class
+							current.provisionalPublic = provisional
+							a.cars[id] = current
+						}
+						a.mu.Unlock()
 					}
-					a.mu.Lock()
-					current := a.cars[id]
-					if current.start == s.start {
-						current.charger = s.charger
-						a.cars[id] = current
-					}
-					a.mu.Unlock()
 				}
 			}
 			// Database reads may overlap an unplug, disconnection or a new session.

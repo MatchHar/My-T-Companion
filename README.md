@@ -2,7 +2,7 @@
 
 > This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
 
-[1.10.77 · TeslaMate 4.6 and charging cards](RELEASE_NOTES_1.10.77.md) · [1.10.76 · Directional drive frequency](RELEASE_NOTES_1.10.76.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
+[1.10.78 · Charging venue recovery and service diagnostics](RELEASE_NOTES_1.10.78.md) · [1.10.77 · TeslaMate 4.6 and charging cards](RELEASE_NOTES_1.10.77.md) · [1.10.76 · Directional drive frequency](RELEASE_NOTES_1.10.76.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
@@ -475,8 +475,14 @@ manually. The installer stops with an actionable error instead of guessing.
   left unknown rather than being presented as sleep/wake consumption.
 - A capability endpoint so My T can distinguish “not deployed” from “no events”.
 - No estimated wake events or estimated battery consumption.
-- PostgreSQL sessions are forced into read-only transaction mode, even though
-  the existing TeslaMate database credential is reused.
+- Companion defaults PostgreSQL transactions to read-only. This does not
+  revoke the login's permissions. Before changing credentials, run
+  [the read-only access check](scripts/check-history-access.sql) with psql
+  as the proposed login on the intended TeslaMate database. Check for nine
+  readable tables, no elevated role flags, no schema creation and no writable
+  relations. Also review inherited roles, functions and other schemas. The
+  script neither changes roles nor grants rights. Keep TeslaMate's own
+  credentials independent.
 - The current TeslaMate drive ID, its immutable earliest real GPS point, and
   timestamped real trajectory points.
 - Incremental trajectory paging with `afterPointId`, so a phone can resume the
@@ -500,6 +506,10 @@ manually. The installer stops with an actionable error instead of guessing.
 - `GET /api/companion/v1/cars/{car_id}/companion-status`
 - `GET /api/companion/v1/cars/{car_id}/navigation/current-drive?afterPointId=0&limit=5000`
 - `GET /api/companion/v1/cars/{car_id}/navigation/push-history`
+- Authenticated GET /api/companion/v1/cars/{id}/companion-status?include=service_health
+  reports a scoped database check and superseded open charge count. MQTT and
+  charging card push status describe the service as a whole. Recent acceptance
+  within 24 h does not prove delivery to any phone. No test push is sent.
 - `GET /api/healthz`
 
 All data and capability endpoints require the same authentication used by the

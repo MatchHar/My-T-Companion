@@ -288,6 +288,10 @@ INSERT INTO cars VALUES(1,1),(2,2),(3,NULL),(4,1);`)
 	fixtureExec(t, database, `INSERT INTO charging_processes(id,car_id,start_date) VALUES(85,1,$1),(86,1,$2),(87,2,$1)`, start, at.Add(-time.Minute))
 	fixtureExec(t, database, `INSERT INTO charges VALUES(1,85,$1,5,49,250),(2,85,$2,0,50,255),(3,86,$3,10,50,255),(4,87,$3,5,50,255)`, last, at, at)
 	fixtureExec(t, database, `UPDATE charging_processes SET end_date=$1,geofence_id=1 WHERE id=85`, at)
+	fixtureExec(t, database, "ALTER TABLE charges ADD COLUMN fast_charger_type text, ADD COLUMN fast_charger_brand text")
+	fixtureExec(t, database, "UPDATE charges SET fast_charger_type='Combo', fast_charger_brand='Tesla' WHERE id IN (1,3)")
+	fixtureExec(t, database, "UPDATE charges SET fast_charger_type='<invalid>', fast_charger_brand='<invalid>' WHERE id=2")
+	fixtureExec(t, database, "INSERT INTO charging_processes(id,car_id,start_date) VALUES(84,1,$1)", start.Add(-24*time.Hour))
 	fixtureExec(t, database, `SET default_transaction_read_only=on`)
 	if v := readUsableNew(context.Background(), database, 1); v == nil || *v != 73.25 || readUsableNew(context.Background(), database, 2) != nil {
 		t.Fatal("new capacity or disabled vehicle mismatch")
@@ -306,6 +310,20 @@ INSERT INTO cars VALUES(1,1),(2,2),(3,NULL),(4,1);`)
 	if err != nil || len(latest) != 1 || latest[0].ProcessID != 86 || !chargingSnapshotFresh(latest[0], latest[0].CheckedAt) {
 		t.Fatalf("real SQL new charge recovery: %+v %v", latest, err)
 	}
+	if out[0].chargerClass() != "supercharger" || out[0].PowerKW == nil || *out[0].PowerKW != 0 {
+		t.Fatal("terminal sample must preserve the real power and same-session network")
+	}
+	if latest[0].chargerClass() != "supercharger" {
+		t.Fatal("lost Tesla network behind Combo connector")
+	}
+	h := readServiceHealth(t.Context(), database, 1, nil)
+	if h.Database != "ready" || h.StaleOpen == nil || *h.StaleOpen != 1 {
+		t.Fatal("expected one stale process")
+	}
+	if other := readServiceHealth(t.Context(), database, 2, nil); other.StaleOpen != nil {
+		t.Fatal("disabled car exposed a count")
+	}
+
 }
 
 func TestChargingDatabaseAdvancingSampleUpdatesOnlySourceClockAndPower(t *testing.T) {

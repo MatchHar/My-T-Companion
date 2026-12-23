@@ -25,7 +25,9 @@ const (
 // All row sources recheck car membership and enabled status in the database.
 const chargingDatabaseQuery = `SELECT c.id, cp.id, cp.start_date, cp.end_date,
  sample.date, sample.charger_power, sample.battery_level, sample.rated_battery_range_km, previous.date, positive.date,
- coalesce(g.name,''), pos.latitude, pos.longitude, coalesce(sample.kind,''), coalesce(sample.brand,''), coalesce(sample.fast,false)
+ coalesce(g.name,''), pos.latitude, pos.longitude, coalesce(sample.kind,''),
+ CASE WHEN lower(trim(coalesce(sample.brand,''))) IN ('','unknown','<invalid>','invalid')
+      THEN coalesce(positive.brand,'') ELSE sample.brand END, coalesce(sample.fast,false)
  FROM unnest($1::integer[], $2::integer[]) AS wanted(car_id, process_id)
  JOIN cars c ON c.id = wanted.car_id
  JOIN car_settings cs ON cs.id = c.settings_id AND cs.enabled IS TRUE
@@ -45,11 +47,15 @@ const chargingDatabaseQuery = `SELECT c.id, cp.id, cp.start_date, cp.end_date,
    ORDER BY date DESC, id DESC LIMIT 1
  ) previous ON TRUE
  LEFT JOIN LATERAL (
-   SELECT date FROM charges WHERE charging_process_id = cp.id AND charger_power > 0
+   -- A zero-power terminal row can lose its network. Reuse only the brand
+   -- of this same process, never its power or its clock as the latest sample.
+   SELECT c.date, to_jsonb(c)->>'fast_charger_brand' AS brand FROM charges c
+   WHERE c.charging_process_id = cp.id AND c.charger_power > 0
+     AND c.date >= cp.start_date - interval '2 minutes' AND c.date <= sample.date
    ORDER BY date DESC, id DESC LIMIT 1
  ) positive ON TRUE
  LEFT JOIN geofences g ON g.id=cp.geofence_id
- LEFT JOIN positions pos ON pos.id=cp.position_id
+ LEFT JOIN positions pos ON pos.id=cp.position_id AND pos.car_id=c.id
  ORDER BY c.id LIMIT 256`
 
 type chargingDatabaseSnapshot struct {
@@ -89,7 +95,7 @@ type chargingDatabaseObservation struct {
 
 func chargingSnapshotFresh(s chargingDatabaseSnapshot, now time.Time) bool {
 	return s.ProcessID > 0 && !s.StartedAt.IsZero() && s.EndedAt == nil &&
-		s.LastSampleAt != nil && !s.LastSampleAt.After(now) && now.Sub(*s.LastSampleAt) <= chargingSampleMaximumAge &&
+		s.LastSampleAt != nil && !s.LastSampleAt.Before(s.StartedAt.Add(-2*time.Minute)) && !s.LastSampleAt.After(now) && now.Sub(*s.LastSampleAt) <= chargingSampleMaximumAge &&
 		!s.CheckedAt.IsZero() && !s.CheckedAt.After(now) && now.Sub(s.CheckedAt) <= chargingDatabaseCheckMaxAge
 }
 
@@ -349,7 +355,7 @@ func (m *chargingNotificationMonitor) chargingObservation(carID int, now time.Ti
 		at := s.StartedAt
 		out.StartedAt = &at
 		out.EndedAt, out.LastSampleAt, out.LastPositivePowerAt = s.EndedAt, s.LastSampleAt, s.LastPositivePowerAt
-		if s.LastSampleAt != nil && !s.LastSampleAt.After(now) {
+		if s.LastSampleAt != nil && !s.LastSampleAt.Before(s.StartedAt.Add(-2*time.Minute)) && !s.LastSampleAt.After(now) {
 			age := int64(now.Sub(*s.LastSampleAt).Seconds())
 			out.SampleAgeSeconds = &age
 		}
