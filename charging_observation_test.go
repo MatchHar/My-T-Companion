@@ -320,6 +320,18 @@ INSERT INTO cars VALUES(1,1),(2,2),(3,NULL),(4,1);`)
 	if h.Database != "ready" || h.StaleOpen == nil || *h.StaleOpen != 1 {
 		t.Fatal("expected one stale process")
 	}
+	fixtureExec(t, database, `INSERT INTO charging_processes(id,car_id,start_date) VALUES(101,4,now() AT TIME ZONE 'UTC'-interval '5 hours')`)
+	if got := readServiceHealth(t.Context(), database, 4, nil).LatestOpen; got != "data_gap" {
+		t.Fatalf("silent open: %s", got)
+	}
+	fixtureExec(t, database, `INSERT INTO drives(id,car_id,start_date) VALUES(100,4,now() AT TIME ZONE 'UTC'-interval '1 hour')`)
+	if got := readServiceHealth(t.Context(), database, 4, nil).LatestOpen; got != "later_drive" {
+		t.Fatalf("open followed by drive: %s", got)
+	}
+	fixtureExec(t, database, `UPDATE charging_processes SET start_date=now() AT TIME ZONE 'UTC' WHERE id=101`)
+	if got := readServiceHealth(t.Context(), database, 4, nil).LatestOpen; got != "recent" {
+		t.Fatalf("recent open: %s", got)
+	}
 	if other := readServiceHealth(t.Context(), database, 2, nil); other.StaleOpen != nil {
 		t.Fatal("disabled car exposed a count")
 	}

@@ -2,7 +2,7 @@
 
 > This project is an unofficial community tool and is not affiliated with, endorsed by, or supported by the official TeslaMate project.
 
-[1.10.78 · 充电地点识别与服务诊断](RELEASE_NOTES_1.10.78.zh-Hans.md) · [1.10.77 · TeslaMate 4.6 与充电卡](RELEASE_NOTES_1.10.77.zh-Hans.md) · [1.10.76 · 分向通行频次](RELEASE_NOTES_1.10.76.zh-Hans.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
+[1.10.79 · 行程统计与充电回报](RELEASE_NOTES_1.10.79.zh-Hans.md) · [1.10.78 · 充电地点识别与服务诊断](RELEASE_NOTES_1.10.78.zh-Hans.md) · [1.10.77 · TeslaMate 4.6 与充电卡](RELEASE_NOTES_1.10.77.zh-Hans.md) · [1.10.76 · 分向通行频次](RELEASE_NOTES_1.10.76.zh-Hans.md) · [Upstream integration policy](https://github.com/teslamate-org/teslamate/blob/v4.5.0/README.md#license)
 
 [English](README.md) · [简体中文](README.zh-Hans.md) · [繁體中文](README.zh-Hant.md)
 
