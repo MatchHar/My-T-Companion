@@ -43,6 +43,7 @@ type chargingLiveActivityEvent struct {
 	BatteryLevel         int      `json:"battery_level"`
 	AddedBatteryPercent  int      `json:"added_battery_percent"`
 	TargetLevel          int      `json:"target_level"`
+	TargetLevelKnown     bool     `json:"target_level_known"`
 	StartRatedRangeKM    *float64 `json:"start_rated_range_km,omitempty"`
 	RatedRangeKM         *float64 `json:"rated_range_km,omitempty"`
 	AddedRangeKM         *float64 `json:"added_range_km,omitempty"`
@@ -703,8 +704,11 @@ func (m *chargingNotificationMonitor) makeEventLocked(carID int, state *carCharg
 			mode = "database_sample_confirmed"
 		}
 	}
+	// Older relays require a numeric limit. Explicit provenance distinguishes
+	// their compatibility value from an observed 100% setting.
 	target := 100
-	if state.ChargeLimitSOC != nil {
+	known := state.ChargeLimitSOC != nil && *state.ChargeLimitSOC > 0 && *state.ChargeLimitSOC <= 100
+	if known {
 		target = *state.ChargeLimitSOC
 	}
 	battery := state.StartBatteryLevel
@@ -778,6 +782,7 @@ func (m *chargingNotificationMonitor) makeEventLocked(carID int, state *carCharg
 		BatteryLevel:        battery,
 		AddedBatteryPercent: addedPercent,
 		TargetLevel:         target,
+		TargetLevelKnown:    known,
 		StartRatedRangeKM:   cloneFloat(state.StartRatedRangeKM),
 		RatedRangeKM:        currentRange,
 		AddedRangeKM:        addedRange,

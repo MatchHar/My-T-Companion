@@ -271,6 +271,19 @@ INSERT INTO positions(id,car_id,drive_id,date,latitude,longitude) VALUES
 	if err != nil || selected.DriveCount != 1 || selected.DistanceKM != 20 || len(selected.Trails) != 1 || selected.Trails[0].DriveID != 2 {
 		t.Fatalf("half-open drive start range: %+v err=%v", selected, err)
 	}
+	fixtureExec(t, database, `UPDATE drives SET distance=NULL WHERE id=2;
+UPDATE drives SET end_date=NULL WHERE id=3;`)
+	partialKM, err := fetchRoadCoverage(t.Context(), database, roadCoverageRequest{CarID: 1})
+	if err != nil || partialKM.DriveCount != 2 || partialKM.OpenDriveCount != 1 || partialKM.KnownDistanceCount != 1 || partialKM.DistanceKM != 10 || len(partialKM.Trails) != 3 {
+		t.Fatalf("partial + open: %+v %v", partialKM, err)
+	}
+	for _, km := range []string{"NULL", "0", "-1", "'NaN'"} {
+		fixtureExec(t, database, "UPDATE drives SET distance="+km+" WHERE id=2")
+		one, err := fetchRoadCoverage(t.Context(), database, roadCoverageRequest{CarID: 1, From: &from, To: &to})
+		if err != nil || one.DriveCount != 1 || one.OpenDriveCount != 0 || (one.KnownDistanceCount == 1) != (km == "0") || one.DistanceKM != 0 {
+			t.Fatalf("distance %s: %+v %v", km, one, err)
+		}
+	}
 	fixtureExec(t, database, `DROP TABLE addresses`)
 	partial, err := fetchRoadCoverage(context.Background(), database, roadCoverageRequest{CarID: 1})
 	if err != nil || partial.CitiesAvailable || !partial.PrivacyAnchorsAvailable || len(partial.Trails) == 0 {

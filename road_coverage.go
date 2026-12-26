@@ -61,6 +61,8 @@ type roadCoverageData struct {
 	From                    *time.Time          `json:"from"`
 	To                      *time.Time          `json:"to"`
 	CellMeters              float64             `json:"cell_m"`
+	KnownDistanceCount      int                 `json:"known_distance_count"`
+	OpenDriveCount          int                 `json:"open_drive_count"`
 	DriveCount              int                 `json:"drive_count"`
 	DistanceKM              float64             `json:"distance_km"`
 	FirstDrive              *time.Time          `json:"first_drive_at"`
@@ -396,8 +398,13 @@ func fetchRoadCoverage(ctx context.Context, database *sql.DB, q roadCoverageRequ
 	}
 	args := []any{q.CarID, nullableTime(q.From), nullableTime(q.To)}
 	var first, last sql.NullTime
-	if err := database.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(d.distance),0)::float8, min(d.start_date), max(d.start_date) FROM drives d WHERE d.car_id = $1`+roadCoverageRangeSQL, args...).
-		Scan(&data.DriveCount, &data.DistanceKM, &first, &last); err != nil {
+	if err := database.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE finished), count(km) FILTER (WHERE finished),
+ count(*) FILTER (WHERE end_date IS NULL), coalesce(sum(km) FILTER (WHERE finished),0)::float8,
+ min(start_date) FILTER (WHERE finished), max(start_date) FILTER (WHERE finished)
+ FROM (SELECT d.start_date, d.end_date, d.end_date >= d.start_date AS finished,
+ CASE WHEN d.distance >= 0 AND d.distance < 'Infinity'::float8 THEN d.distance END AS km
+ FROM drives d WHERE d.car_id = $1`+roadCoverageRangeSQL+`) AS scoped`, args...).
+		Scan(&data.DriveCount, &data.KnownDistanceCount, &data.OpenDriveCount, &data.DistanceKM, &first, &last); err != nil {
 		return data, tireHistorySchemaError(err)
 	}
 	if first.Valid {
@@ -457,7 +464,7 @@ func fetchRoadCoverage(ctx context.Context, database *sql.DB, q roadCoverageRequ
 		data.Passport.PositionSamplesComplete = positionSamples.complete
 	}
 
-	cityRows, err := database.QueryContext(ctx, `SELECT a.city, count(DISTINCT d.id) FROM drives d JOIN addresses a ON a.id IN (d.start_address_id, d.end_address_id) WHERE d.car_id = $1`+roadCoverageRangeSQL+` AND a.city IS NOT NULL AND a.city <> '' GROUP BY a.city ORDER BY 2 DESC, 1 LIMIT 100`, args...)
+	cityRows, err := database.QueryContext(ctx, `SELECT a.city, count(DISTINCT d.id) FROM drives d JOIN addresses a ON a.id IN (d.start_address_id, d.end_address_id) WHERE d.car_id = $1`+roadCoverageRangeSQL+` AND d.end_date>=d.start_date AND a.city IS NOT NULL AND a.city <> '' GROUP BY a.city ORDER BY 2 DESC, 1 LIMIT 100`, args...)
 	if err == nil {
 		scanned := true
 		for cityRows.Next() {
