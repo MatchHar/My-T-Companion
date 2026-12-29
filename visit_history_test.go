@@ -91,9 +91,25 @@ func TestVisitSQLFixture(t *testing.T) {
 			t.Fatal(e, len(rows), next)
 		}
 		last := rows[len(rows)-1]
-		if last.Next != last.ID+1 || last.Departure-last.Arrival != 180 || last.Stop != "brief" || last.Address != "West lot" {
+		if last.Next != last.ID+1 || last.Departure-last.Arrival != 180 || last.Stop != "brief" || last.Address != "West lot" || last.City != "Toronto" || last.Road != "West lot" {
 			t.Fatal(last)
 		}
+	}
+	// First pass covers the old schema without raw data or odometer columns.
+	if _, err := d.Exec(`ALTER TABLE addresses ADD COLUMN raw jsonb;
+ ALTER TABLE drives ADD COLUMN start_km float8, ADD COLUMN end_km float8;
+ UPDATE drives SET end_km=10 WHERE id=1;
+ UPDATE drives SET start_km=10.2 WHERE id=2;
+ UPDATE addresses SET city=NULL,raw='{"address":{"town":"Markham"},"type":"parking","category":"amenity","extratags":{"operator":"Costco","parking":"surface","secret":"not-for-owner"}}';`); err != nil {
+		t.Fatal(err)
+	}
+	spots, _, err := visitPage(context.Background(), d, 1, 3, nil, nil)
+	if err != nil || len(spots) != 2 || spots[1].Venue == nil || spots[1].City != "Markham" || spots[1].Venue.Operator != "Costco" || spots[1].Venue.Kind != "parking" || spots[1].Address != "West lot" || !spots[1].TravelGap || spots[0].TravelGap {
+		t.Fatal(err, spots)
+	}
+	encoded, _ := json.Marshal(spots[1].Venue)
+	if string(encoded) != `{"kind":"parking","operator":"Costco"}` {
+		t.Fatal(string(encoded))
 	}
 	defer setParkingFixtureDatabase(d)()
 	old, token, probe := parkingEvents, apiToken, authProbeURL
@@ -153,5 +169,17 @@ func TestVisitPrivacySwitch(t *testing.T) {
 	t.Setenv("VISIT_HISTORY_ENABLED", "false")
 	if newParkingEventMonitorFromEnvironment().visits != nil {
 		t.Fatal("archiving while disabled")
+	}
+}
+
+func TestVisitVenueMetadata(t *testing.T) {
+	if v := visitVenueFor("fuel", "amenity", "Costco Gasoline", "Costco", "", ""); v == nil || v.Kind != "fuel" || v.Brand != "Costco" {
+		t.Fatal(v)
+	}
+	if v := visitVenueFor("supermarket", "shop", "Grocery", "Brand", "", ""); v == nil || v.Kind != "place" || v.Name != "Grocery" {
+		t.Fatal(v)
+	}
+	if visitVenueFor("road", "highway", "", "", "Costco", "") != nil || visitVenueFor("parking", "amenity", "", "", "Costco", "private") != nil {
+		t.Fatal("invalid parking inference")
 	}
 }
