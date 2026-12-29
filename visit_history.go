@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -16,22 +17,73 @@ var visitPath = regexp.MustCompile(`^/api/v1/cars/([0-9]+)/visits$`)
 // departure on page one. No location, navigation or labels are written to SQL.
 const visitSQL = `WITH ordered AS (
  SELECT d.id,d.start_date,d.end_date,d.start_position_id,d.end_position_id,d.end_address_id,
+ (to_jsonb(d)->>'end_km')::float8 end_km,lead((to_jsonb(d)->>'start_km')::float8) OVER w AS next_km,
  lead(d.id) OVER w AS next_id,lead(d.start_date) OVER w AS next_start,lead(d.start_position_id) OVER w AS next_position
  FROM drives d WHERE d.car_id=$1 WINDOW w AS (ORDER BY d.start_date,d.id)
 )
 SELECT d.id,d.start_date,d.end_date,d.next_id,d.next_start,
  p.latitude::float8,p.longitude::float8,n.latitude::float8,n.longitude::float8,
  s.latitude::float8,s.longitude::float8,
- coalesce(nullif(to_jsonb(a)->>'display_name',''),nullif(to_jsonb(a)->>'name',''),to_jsonb(a)->>'road','')
+ coalesce(nullif(to_jsonb(a)->>'display_name',''),nullif(to_jsonb(a)->>'name',''),to_jsonb(a)->>'road',''),
+ coalesce(abs(d.next_km-d.end_km)>0.100001,false),
+ coalesce(meta.raw->>'type',''),coalesce(meta.raw->>'category',meta.raw->>'class',''),
+ coalesce(nullif(to_jsonb(a)->>'name',''),meta.raw->>'name',meta.raw#>>'{namedetails,name}',meta.raw#>>'{address,shop}',meta.raw#>>'{address,amenity}',''),
+ coalesce(nullif(meta.raw#>>'{extratags,brand}',''),meta.raw#>>'{namedetails,brand}',''),
+ coalesce(meta.raw#>>'{extratags,operator}',''),coalesce(meta.raw#>>'{extratags,access}',''),
+ coalesce(nullif(trim(to_jsonb(a)->>'city'),''),nullif(meta.raw#>>'{address,city}',''),nullif(meta.raw#>>'{address,town}',''),meta.raw#>>'{address,village}',''),
+ coalesce(nullif(trim(to_jsonb(a)->>'road'),''),meta.raw#>>'{address,road}','')
  FROM ordered d
  LEFT JOIN positions p ON p.id=d.end_position_id AND p.car_id=$1
  LEFT JOIN positions n ON n.id=d.next_position AND n.car_id=$1
  LEFT JOIN positions s ON s.id=d.start_position_id AND s.car_id=$1
  LEFT JOIN addresses a ON a.id=d.end_address_id
+ CROSS JOIN LATERAL (SELECT to_jsonb(a)->'raw' AS raw OFFSET 0) meta
  WHERE d.end_date>=d.start_date AND ($2::bigint=0 OR d.id<$2)
  ORDER BY d.id DESC LIMIT 501`
 
+// Only expose bounded place labels, never the raw geocoding response.
+type visitVenue struct {
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
+	Brand    string `json:"brand,omitempty"`
+	Operator string `json:"operator,omitempty"`
+}
+
+func visitLabel(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len([]rune(s)) > 160 || s == "-" || strings.EqualFold(s, "unknown") {
+		return ""
+	}
+	return s
+}
+func visitVenueFor(kind, category, name, brand, operator, access string) *visitVenue {
+	v := visitVenue{Name: visitLabel(name), Brand: visitLabel(brand)}
+	switch {
+	case kind == "parking":
+		v.Kind = "parking"
+		if access != "private" && access != "no" {
+			v.Operator = visitLabel(operator)
+		}
+	case kind == "fuel" || kind == "gas_station":
+		v.Kind = "fuel"
+		v.Operator = visitLabel(operator)
+	case category == "shop" || category == "office" || category == "tourism" || category == "leisure" || category == "amenity" || category == "healthcare" || kind == "mall":
+		v.Kind = "place"
+		v.Operator = visitLabel(operator)
+	default:
+		return nil
+	}
+	if v.Name == "" && v.Brand == "" && v.Operator == "" {
+		return nil
+	}
+	return &v
+}
+
 type visitRecord struct {
+	City       string      `json:"city,omitempty"`
+	Road       string      `json:"road,omitempty"`
+	Venue      *visitVenue `json:"venue,omitempty"`
+	TravelGap  bool        `json:"travelGap,omitempty"`
 	ID         int64       `json:"id"`
 	Start      int64       `json:"start"`
 	Arrival    int64       `json:"arrival"`
@@ -102,9 +154,12 @@ func visitPage(ctx context.Context, database *sql.DB, id int, before int64, legs
 		var departure sql.NullTime
 		var following sql.NullInt64
 		var x, y, nx, ny, sx, sy sql.NullFloat64
-		if err = rows.Scan(&v.ID, &start, &end, &following, &departure, &x, &y, &nx, &ny, &sx, &sy, &v.Address); err != nil {
+		var kind, category, name, brand, operator, access string
+		if err = rows.Scan(&v.ID, &start, &end, &following, &departure, &x, &y, &nx, &ny, &sx, &sy, &v.Address, &v.TravelGap, &kind, &category, &name, &brand, &operator, &access, &v.City, &v.Road); err != nil {
 			return nil, 0, err
 		}
+		v.City, v.Road = visitLabel(v.City), visitLabel(v.Road)
+		v.Venue = visitVenueFor(kind, category, name, brand, operator, access)
 		v.Start = start.Unix()
 		v.Arrival = end.Unix()
 		v.Next = following.Int64
