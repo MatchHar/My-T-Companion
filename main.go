@@ -614,6 +614,7 @@ func handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			"navigation_live_activity_remote_updates",
 			"navigation_trip_alerts",
 			"navigation_push_history",
+			"visit_history_v1",
 			"parking_observed_events",
 			"parking_charge_connection_events",
 			"parking_security_events",
@@ -684,6 +685,10 @@ func handleSoftwareNotificationStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleStates(w http.ResponseWriter, r *http.Request) {
+	if matches := visitPath.FindStringSubmatch(r.URL.Path); len(matches) == 2 {
+		handleVisits(w, r, matches[1])
+		return
+	}
 	if matches := roadParkingPath.FindStringSubmatch(r.URL.Path); len(matches) == 2 {
 		handleRoadParking(w, r, matches[1])
 		return

@@ -69,6 +69,8 @@ type roadParkingData struct {
 	revision   string
 }
 type roadParkingRow struct {
+	start                                time.Time
+	arrivalMatch                         bool
 	id                                   int64
 	nextID                               sql.NullInt64
 	at                                   time.Time
@@ -90,7 +92,7 @@ SELECT d.id,d.next_id,d.end_date,d.next_start,p.latitude::float8,p.longitude::fl
  n.latitude::float8,n.longitude::float8,coalesce(d.end_address_id,0),
  coalesce(d.geofence_key,''),
  coalesce(nullif(to_jsonb(a)->>'display_name',''),nullif(to_jsonb(a)->>'name',''),nullif(to_jsonb(a)->>'road',''),''),
- coalesce(a.country,''),coalesce(a.state,''),coalesce(a.city,'')
+ coalesce(a.country,''),coalesce(a.state,''),coalesce(a.city,''),d.start_date
 FROM ordered d LEFT JOIN positions p ON p.id=d.end_position_id AND p.car_id=$1
 LEFT JOIN positions n ON n.id=d.next_position AND n.car_id=$1
 LEFT JOIN addresses a ON a.id=d.end_address_id
@@ -155,7 +157,7 @@ func buildParkingWithDoors(rows []roadParkingRow, q roadCoverageRequest, complet
 			k := sort.Search(len(openings), func(i int) bool { return !openings[i].Before(r.at) })
 			if k < len(openings) && openings[k].Before(end) {
 				evidence = "door"
-			} else if r.end.Valid && gap >= time.Minute {
+			} else if r.end.Valid && (gap >= time.Minute || r.arrivalMatch) {
 				evidence = "inferred"
 			} else {
 				continue
@@ -276,6 +278,10 @@ func fetchRoadParking(ctx context.Context, database *sql.DB, q roadCoverageReque
 		return roadParkingData{}, tireHistorySchemaError(err)
 	}
 	defer rs.Close()
+	var legs []visitLeg
+	if q.ShortStops && parkingEvents != nil && parkingEvents.visits != nil {
+		legs, _ = parkingEvents.visits.snapshot(q.CarID)
+	}
 	rows := []roadParkingRow{}
 	complete := true
 	for rs.Next() {
@@ -284,9 +290,10 @@ func fetchRoadParking(ctx context.Context, database *sql.DB, q roadCoverageReque
 			break
 		}
 		var r roadParkingRow
-		if err := rs.Scan(&r.id, &r.nextID, &r.at, &r.end, &r.lat, &r.lon, &r.nextLat, &r.nextLon, &r.address, &r.geofence, &r.name, &r.country, &r.state, &r.city); err != nil {
+		if err := rs.Scan(&r.id, &r.nextID, &r.at, &r.end, &r.lat, &r.lon, &r.nextLat, &r.nextLon, &r.address, &r.geofence, &r.name, &r.country, &r.state, &r.city, &r.start); err != nil {
 			return roadParkingData{}, err
 		}
+		_, r.arrivalMatch = visitEvidence(legs, r.start, r.at, visitPoint(r.lat, r.lon))
 		rows = append(rows, r)
 	}
 	if err := rs.Err(); err != nil {

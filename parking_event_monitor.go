@@ -66,6 +66,7 @@ var namedDoorMQTTFields = []string{
 }
 
 type parkingEventMonitor struct {
+	visits        *visitArchive
 	mu            sync.RWMutex
 	statePath     string
 	retentionDays int
@@ -108,6 +109,9 @@ func newParkingEventMonitorFromEnvironment() *parkingEventMonitor {
 			Cars:   map[int]parkingEventCarState{},
 			Events: []parkingObservedEvent{},
 		},
+	}
+	if enabled, err := strconv.ParseBool(getenv("VISIT_HISTORY_ENABLED", "true")); err == nil && enabled {
+		monitor.visits = openVisitArchive(filepath.Dir(monitor.statePath), retention)
 	}
 	monitor.load()
 	return monitor
@@ -208,6 +212,9 @@ func (m *parkingEventMonitor) stop() {
 		client.Disconnect(250)
 	}
 	m.stopPersistenceWorker()
+	if m.visits != nil {
+		m.visits.flush()
+	}
 }
 
 func (m *parkingEventMonitor) refreshFleetSubscription() {
@@ -262,6 +269,7 @@ func (m *parkingEventMonitor) reconcileFleet(cars map[int]bool) {
 }
 
 var parkingEventMQTTFields = []string{
+	"active_route",
 	"state",
 	"scheduled_charging_start_time",
 	"battery_level",
@@ -298,7 +306,13 @@ func (m *parkingEventMonitor) handleMQTTMessage(_ mqtt.Client, message mqtt.Mess
 	if !ok || message.Duplicate() {
 		return
 	}
-	m.observeMessage(carID, field, string(message.Payload()), time.Now().UTC(), message.Retained())
+	now := time.Now().UTC()
+	if m.visits != nil {
+		m.visits.observe(carID, field, string(message.Payload()), now, message.Retained())
+	}
+	if field != "active_route" {
+		m.observeMessage(carID, field, string(message.Payload()), now, message.Retained())
+	}
 }
 
 func (m *parkingEventMonitor) observe(carID int, field, rawValue string, observedAt time.Time) {

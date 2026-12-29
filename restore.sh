@@ -25,7 +25,7 @@ for restored_file in "$work_dir"/data/*.json; do
   [[ -f "$restored_file" && ! -L "$restored_file" ]] \
     || { printf 'Unsafe backup entry rejected.\n' >&2; exit 1; }
   case "$(basename "$restored_file")" in
-    parking-events.json|software-notifications.json|software-push-pairing.json) ;;
+    parking-events.json|visit-legs.json|software-notifications.json|software-push-pairing.json) ;;
     *) printf 'Unexpected backup file rejected.\n' >&2; exit 1 ;;
   esac
 done
@@ -38,7 +38,7 @@ docker compose --project-name "$COMPOSE_PROJECT" --env-file "$INSTALL_DIR/.env" 
 trap 'docker compose --project-name "$COMPOSE_PROJECT" --env-file "$INSTALL_DIR/.env" --file "$INSTALL_DIR/docker-compose.yml" start companion >/dev/null 2>&1 || true; rm -rf "$work_dir"' EXIT
 
 docker run --rm -v "$volume:/data" -v "$work_dir/data:/restore:ro" alpine:3.20 sh -c '
-  for f in parking-events.json software-notifications.json software-push-pairing.json; do
+  for f in parking-events.json visit-legs.json software-notifications.json software-push-pairing.json; do
     [ ! -f "/restore/$f" ] || { cp "/restore/$f" "/data/$f"; chown 10001:10001 "/data/$f"; chmod 0600 "/data/$f"; }
   done
 '

@@ -68,3 +68,5 @@ VPS 管理员负责静态加密。备份文件权限为 `0600`、带校验和，
 会在成功、暂停、取消配对或过期后删除；除非可信迁移明确包含配对数据，否则不会进入备份。
 
 这不是 TeslaMate 备份。TeslaMate PostgreSQL 必须按 TeslaMate 官方流程独立备份与恢复。
+
+导航目的地独立于实时活动和推送保存。每车最多保留最近 20,000 段，沿用 PARKING_EVENT_RETENTION_DAYS。设置 VISIT_HISTORY_ENABLED=false 后停止收集并停用查询，现有数据及备份仍保留。详见[到访记录](VISITS.md)。
