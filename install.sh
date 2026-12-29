@@ -586,6 +586,8 @@ if [[ "$SOURCE_DIR" != "$INSTALL_DIR" ]]; then
     charging_notification.go
     navigation_notification.go
     parking_event_monitor.go
+    visit_archive.go
+    visit_history.go
     storage_policy.go
     lock_secure_notification.go
     push_subscribers.go
@@ -641,7 +643,7 @@ else
 fi
 # Always verify production sources before docker build (covers in-place reinstalls).
 for name in main.go teslamate_version.go notification.go charging_notification.go navigation_notification.go \
-  parking_event_monitor.go storage_policy.go lock_secure_notification.go \
+  parking_event_monitor.go visit_archive.go visit_history.go storage_policy.go lock_secure_notification.go \
   push_subscribers.go friend_together.go mqtt_source.go mqtt_monitor_lifecycle.go sql_compatibility.go Dockerfile VERSION; do
   [[ -f "$INSTALL_DIR/$name" ]] || fail "Missing build file: $INSTALL_DIR/$name — re-run from a complete release package"
 done
@@ -749,6 +751,7 @@ YAML
       PUSH_STATE_PATH: /data/software-notifications.json
       PARKING_EVENT_STATE_PATH: /data/parking-events.json
       PARKING_EVENT_RETENTION_DAYS: \${PARKING_EVENT_RETENTION_DAYS:-0}
+      VISIT_HISTORY_ENABLED: \${VISIT_HISTORY_ENABLED:-true}
       PARKING_EVENT_MAX_EVENTS: \${PARKING_EVENT_MAX_EVENTS:-50000}
       FRIEND_TOGETHER_ENABLED: \${FRIEND_TOGETHER_ENABLED:-false}
       FRIEND_TOGETHER_GUEST_ORIGIN: \${FRIEND_TOGETHER_GUEST_ORIGIN:-}

@@ -239,3 +239,7 @@ Road summaries count completed trips and report known distances and open drives 
 ## 1.10.78 — Charging venue recovery and service diagnostics
 
 Companion waits for late charging network data before applying fallback rules to a pending charging start. An eligible phone whose card was skipped can start on the next valid update for the same session. The authenticated service_health option reports database access, MQTT state, service-level charging push status and superseded open charges. Recent acceptance does not guarantee delivery. No pairing, database schema or role changes. The optional scripts/check-history-access.sql is read-only.
+
+## 1.10.80 — Navigation history and visit evidence
+
+The owner can request paginated, read-only drive boundaries and navigation observations. A matching destination can corroborate a short stop. The app keeps the recorded location separate and can correct the inferred place. The new local archive defaults to enabled, retains up to 20,000 legs per car and follows the parking retention period. Set `VISIT_HISTORY_ENABLED=false` to disable it. No database schema, role or device pairing changes. See [data handling](VISITS.md).

@@ -85,3 +85,5 @@ trusted migration backup.
 
 This backup is not a TeslaMate backup. Back up and restore TeslaMate PostgreSQL
 with TeslaMate's documented process.
+
+Navigation evidence is stored separately from Live Activities and notifications. The private visit archive retains the newest 20,000 legs per vehicle and follows PARKING_EVENT_RETENTION_DAYS. Set VISIT_HISTORY_ENABLED=false to stop collection and disable the endpoint. Existing files and backup copies remain. See [visit history](VISITS.md).

@@ -1,3 +1,7 @@
+# 1.10.80 — Navigation history and visit evidence
+
+The owner can request paginated, read-only drive boundaries and navigation observations. A matching destination can corroborate a short stop. The app keeps the recorded location separate and can correct the inferred place. The new local archive defaults to enabled, retains up to 20,000 legs per car and follows the parking retention period. Set `VISIT_HISTORY_ENABLED=false` to disable it. No database schema, role or device pairing changes. See [data handling](VISITS.md).
+
 # 1.10.79 — Trip totals and charge reporting
 
 Road summaries count completed trips and report known distances and open drives separately. Live routes remain available. Authenticated diagnostics flag missing samples and later drives without closing sessions. Charging cards distinguish a confirmed target from an unknown limit. No schema, permission or pairing changes.

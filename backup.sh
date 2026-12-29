@@ -26,7 +26,7 @@ trap 'rm -rf "$work_dir"' EXIT
 mkdir "$work_dir/data"
 
 docker run --rm -v "$volume:/source:ro" -v "$work_dir/data:/backup" alpine:3.20 \
-  sh -c 'for f in parking-events.json software-notifications.json; do [ ! -f "/source/$f" ] || cp "/source/$f" /backup/; done'
+  sh -c 'for f in parking-events.json visit-legs.json software-notifications.json; do [ ! -f "/source/$f" ] || cp "/source/$f" /backup/; done'
 if [[ "$INCLUDE_PAIRING" == true ]]; then
   docker run --rm -v "$volume:/source:ro" -v "$work_dir/data:/backup" alpine:3.20 \
     sh -c '[ ! -f /source/software-push-pairing.json ] || cp /source/software-push-pairing.json /backup/'
