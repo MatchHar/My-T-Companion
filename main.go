@@ -146,6 +146,12 @@ func main() {
 	}
 	initDB()
 	defer db.Close()
+	sessionRateSource, err = loadSessionRateSource(
+		filepath.Dir(getenv("PUSH_STATE_PATH", "/data/software-notifications.json")),
+		getenv("DATABASE_HOST", "database"), getenv("DATABASE_PORT", "5432"), getenv("DATABASE_NAME", "teslamate"))
+	if err != nil {
+		log.Print("[warn] session rate source unavailable, using endpoint-only matching")
+	}
 	stopMQTTSource := startTeslaMateMQTTRuntime(db)
 	defer stopMQTTSource()
 	pushRegistry = newPushSubscriberRegistry()
@@ -889,6 +895,7 @@ func handleCompanionStatus(w http.ResponseWriter, r *http.Request, carIDValue st
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
 			"car_id":                      carID,
+			"session_rate_source":         emptyToNil(sessionRateSource),
 			"activity_observation":        activitySample,
 			"battery_observation":         batteryObservation,
 			"usable_kwh_new":              usableNew,
