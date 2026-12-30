@@ -1,3 +1,9 @@
+# 1.10.82 — Matching a charging session across addresses
+
+The authenticated vehicle status response adds an optional `session_rate_source` for clients that sync per-session prices across local and remote URLs. The server stores no prices. Older clients can ignore this field. Without private storage, clients can continue matching by endpoint.
+
+Keep `session-rate-source.v1` in the private state directory across upgrades. It is specific to a deployment and its configured database host, port and name. Do not copy it to another database. No database migration, credential change or new endpoint is required.
+
 # 1.10.81 — Place labels and mileage gaps
 
 Owner visit history now includes optional city, street and venue labels where recorded. A gap of more than 100 metres between consecutive odometer readings flags an arrival for review. Parking and fuel labels are distinct. The original address is preserved. Older clients can ignore these fields. No new endpoints, database migrations, role changes or pairing changes. [VISITS.md](VISITS.md)
